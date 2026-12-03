@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import asyncio
+import ipaddress
+from urllib.parse import urlsplit
+
 from fastapi import HTTPException, Request
 from fastapi.responses import Response
 
@@ -68,6 +72,20 @@ def register_background_removal_routes(app) -> None:
             if body.get("confirmed") is not True:
                 raise HTTPException(status_code=400, detail="Confirm the model download first")
         try:
+            if model is not None and body.get("setup_runtime") is True:
+                origin = request.headers.get("origin")
+                host = request.url.hostname
+                def loopback(value):
+                    if value == "localhost":
+                        return True
+                    try:
+                        return ipaddress.ip_address(value).is_loopback
+                    except ValueError:
+                        return False
+                if (not request.client or not loopback(request.client.host) or not loopback(host)
+                        or (origin and urlsplit(origin).netloc != request.url.netloc)):
+                    raise HTTPException(status_code=403, detail="Open Forge on localhost to install ONNX Runtime.")
+                await asyncio.to_thread(service.setup_runtime)
             return service.start_download()
         except Exception as error:
             raise _http_error(error) from error

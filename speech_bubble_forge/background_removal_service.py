@@ -9,7 +9,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import __version__
+from . import __version__, cutout_runtime
 
 from PIL import Image, ImageOps
 
@@ -78,9 +78,9 @@ class BackgroundRemovalService:
         try:
             runtime = importlib.import_module("onnxruntime")
             importlib.import_module("numpy")
+            providers = set(runtime.get_available_providers())
         except Exception as error:
             return False, "", f"ONNX Runtimeを読み込めませんでした: {error}"
-        providers = set(runtime.get_available_providers())
         if "CUDAExecutionProvider" in providers:
             return True, "onnxruntime-gpu", ""
         if "CPUExecutionProvider" in providers:
@@ -103,6 +103,9 @@ class BackgroundRemovalService:
             )
         except OSError:
             return False
+
+    def setup_runtime(self):
+        cutout_runtime.ensure_runtime(self._runtime_status)
 
     def capabilities(self) -> dict:
         available, runtime, reason = self._runtime_status()
@@ -130,6 +133,8 @@ class BackgroundRemovalService:
                 "ok": True,
                 "available": available,
                 "runtime": runtime,
+                "runtime_setup": not available and cutout_runtime.can_install(),
+                "model_ready": self._state == "ready",
                 "reason": reason,
                 "model": self.model_name,
                 "label": self.model.label,

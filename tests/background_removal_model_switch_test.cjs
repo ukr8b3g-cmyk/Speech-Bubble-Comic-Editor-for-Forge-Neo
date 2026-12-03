@@ -15,7 +15,8 @@ function section(start, end) {
   return source.slice(first, last);
 }
 
-function fixture({ confirmDownload = true } = {}) {
+function fixture({ confirmDownload = true, runtimeMissing = false } = {}) {
+  const setupRequests = [];
   const handlers = {};
   const waits = [];
   const inferenceModels = [];
@@ -70,23 +71,29 @@ function fixture({ confirmDownload = true } = {}) {
         }) };
       },
     },
-    async fetch(url) {
+    async fetch(url, options) {
       const { pathname, searchParams } = new URL(url, "http://editor.test");
       const model = searchParams.get("model");
       if (pathname.endsWith("/infer")) {
         inferenceModels.push(model);
         return { ok: !requestError, blob: async () => ({}) };
       }
-      if (pathname.endsWith("/download")) downloadState = "downloading";
+      if (pathname.endsWith("/download")) {
+        const consent = JSON.parse(options.body);
+        setupRequests.push(consent);
+        if (consent.setup_runtime) runtimeMissing = false;
+        downloadState = "downloading";
+      }
       if (pathname.endsWith("/cancel")) downloadState = "missing";
       const state = model === "inspyrenet" ? "ready" : downloadState;
-      return { ok: true, json: async () => ({ model, state, ready: state === "ready", available: true }) };
+      return { ok: true, json: async () => ({ model, state, ready: !runtimeMissing && state === "ready",
+        available: !runtimeMissing, runtime_setup: runtimeMissing, model_ready: state === "ready" }) };
     },
   }, { filename: "editor-background-removal" });
 
   const initial = api.inspect();
   return {
-    api, waits, inferenceModels, applyButton,
+    api, waits, inferenceModels, applyButton, setupRequests,
     select(model = "isnet-anime") { modelSelect.value = model; return handlers.change(); },
     click(action) {
       return handlers.click({ target: { closest: selector => selector === "[data-br-action]"
@@ -112,6 +119,15 @@ async function until(predicate) {
   for (let i = 0; i < 20 && !predicate(); i++) await new Promise(resolve => setImmediate(resolve));
   assert.ok(predicate(), "asynchronous step did not start");
 }
+
+test("cached weights with a missing runtime require consent before setup and inference", async () => {
+  for (const consent of [false, true]) {
+    const ui = fixture({ runtimeMissing: true, confirmDownload: consent });
+    await ui.click("run-mask");
+    assert.deepEqual(ui.setupRequests, consent ? [{ confirmed: true, setup_runtime: true }] : []);
+    assert.deepEqual(ui.inferenceModels, consent ? ["inspyrenet"] : []);
+  }
+});
 
 test("declining the download preserves the edited mask and history", async () => {
   const editor = fixture({ confirmDownload: false });

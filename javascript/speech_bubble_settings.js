@@ -194,6 +194,8 @@
                 ? `取得中 ${Math.round(progress.value * 100)}%`
                 : model.error || `未取得（${Math.round(model.size / 1048576)} MiB）`;
         download.hidden = downloading || model.ready === true;
+        download.textContent = model.runtime_setup ? "セットアップ" : "モデルを取得";
+        if (model.runtime_setup) output.textContent = "ONNX Runtime 未導入";
         cancel.hidden = !downloading;
         remove.disabled = downloading || model.ready !== true;
         clearTimeout(modelPollTimer);
@@ -214,8 +216,12 @@
         const status = await apiRequest(modelUrl(id));
         if (id !== modelSelection()) return;
         if (status.ready || status.state === "downloading") return displayModelStatus(status);
-        if (!confirm(`${status.label}（${Math.round(status.size / 1048576)} MiB、${status.license}）をダウンロードしますか？`)) return;
-        displayModelStatus(await apiRequest(modelUrl(id, "/download"), { method: "POST", body: JSON.stringify({ confirmed: true }) }));
+        if (status.available === false && !status.runtime_setup) return;
+        const name = `${status.label}（${Math.round(status.size / 1048576)} MiB、${status.license}）`;
+        const items = status.model_ready ? "ONNX Runtime (CPU)" : `ONNX Runtime (CPU) + ${name}`;
+        if (!confirm(status.runtime_setup ? `${items} をセットアップしますか？` : `${name} をダウンロードしますか？`)) return;
+        if (status.runtime_setup) state.panel.querySelector("[data-speech-bubble-model-status]").textContent = "セットアップ中…";
+        displayModelStatus(await apiRequest(modelUrl(id, "/download"), { method: "POST", body: JSON.stringify({ confirmed: true, setup_runtime: !!status.runtime_setup }) }));
     }
 
     async function cancelModelDownload() {

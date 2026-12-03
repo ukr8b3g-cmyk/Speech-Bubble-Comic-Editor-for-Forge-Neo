@@ -295,7 +295,7 @@
       manualMaskReady: ["手動マスク編集", "Manual mask editing"],
       autoWaiting: ["自動処理待ち", "Waiting for automatic processing"], autoApplied: ["自動処理済み", "Automatic processing complete"], guidedPending: ["指定内容は未反映", "Selection changes not applied"], guidedApplied: ["指定内容を反映済み", "Selection applied"],
       undo: ["元に戻す", "Undo"], redo: ["やり直す", "Redo"], resetAutoMask: ["自動マスクを初期状態に戻す", "Reset Automatic Mask"], resetGuidedMask: ["範囲指定をリセット", "Reset Guided Selection"], model: ["AIモデル", "AI Model"],
-      downloadModel: ["モデルを取得", "Download Model"], cancelDownload: ["中止", "Cancel"], cancel: ["キャンセル", "Cancel"],
+      downloadModel: ["モデルを取得", "Download Model"], setupRuntime: ["セットアップ", "Set up"], cancelDownload: ["中止", "Cancel"], cancel: ["キャンセル", "Cancel"],
     };
 
     const sourceCanvas = dialog.querySelector("[data-br-source-canvas]");
@@ -1116,6 +1116,14 @@
       const cancel = dialog.querySelector('[data-br-action="cancel-download"]');
       const download = dialog.querySelector('[data-br-action="download-model"]');
       progress.value = Number(model.progress || 0);
+      download.dataset.brText = model.runtime_setup ? "setupRuntime" : "downloadModel";
+      download.textContent = model.runtime_setup ? tr("セットアップ", "Set up") : tr("モデルを取得", "Download Model");
+      if (model.runtime_setup) {
+        progress.hidden = cancel.hidden = true;
+        download.hidden = false;
+        output.textContent = tr("ONNX Runtime 未導入", "ONNX Runtime is not installed");
+        return;
+      }
       if (model.available === false || model.state === "unavailable") {
         cancel.hidden = true;
         download.hidden = true;
@@ -1135,12 +1143,19 @@
       if (!aiInferenceAvailable) throw new Error(text.aiUnavailable[isEnglish() ? 1 : 0]);
       if (!active()) return false;
       let model = current;
-      if (model.available === false) throw new Error(model.reason || text.aiUnavailable[isEnglish() ? 1 : 0]);
+      if (model.available === false && !model.runtime_setup) throw new Error(model.reason || tr("実行環境を確認してください。", "Check the app installation."));
       if (!model.ready && model.state !== "downloading") {
         const name = `${model.label || id} (${Math.round(model.size / 1048576)} MiB, ${model.license})`;
-        if (!confirm(tr(`${name} をダウンロードしますか？`, `Download ${name}?`))) return false;
+        const items = model.model_ready ? "ONNX Runtime (CPU)" : `ONNX Runtime (CPU) + ${name}`;
+        if (!confirm(model.runtime_setup ? tr(`${items} をセットアップしますか？`, `Set up ${items}?`) :
+          tr(`${name} をダウンロードしますか？`, `Download ${name}?`))) return false;
+        const consent = { confirmed: true };
+        if (model.runtime_setup) {
+          consent.setup_runtime = true;
+          setStatus(tr("ONNX Runtime をセットアップ中…", "Setting up ONNX Runtime…"), "info");
+        }
         const response = await fetch(modelUrl("model/download", id), {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirmed: true }),
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(consent),
         });
         if (!response.ok) throw await responseError(response);
         model = await response.json();
@@ -1173,7 +1188,7 @@
           const started = await startModelDownload(id, model, active);
           if (!active()) return false;
           if (!started) {
-            setStatus(tr("モデル取得をキャンセルしました。", "Model download was cancelled."), "info");
+            setStatus(tr("セットアップをキャンセルしました。", "Setup cancelled."), "info");
             return false;
           }
         }
