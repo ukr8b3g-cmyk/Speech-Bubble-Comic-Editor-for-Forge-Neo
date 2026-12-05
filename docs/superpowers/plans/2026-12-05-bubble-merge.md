@@ -345,6 +345,11 @@ git commit -m "Add merge_overlap flag and properties checkbox"
 - Consumes: `SpeechBubbleBubbleMergeCore` (Task 1), `item.merge_overlap` и `isDialoguePanelItem(item)` (Task 2).
 - Produces: модульная переменная `bubbleMergeInfo: Map<id, { groupId, isFirst, parentId, members }>` и функции `updateBubbleMergeGroups()`, `isBubbleMergeParticipant(item)`, `bubbleMergeMode()`, `bubbleLocalToDocument(item, localX, localY, w, h)`, `bubbleBodyMask(item, scale)`, `bubbleBodiesOverlap(first, second)`, `bubbleUnionMask(members, styleItem)`, `bubbleLayerSet(source, styleItem, shadowEnabled, shadowX, shadowY, shadowBlur)`.
 
+**Решения человека по итогам ревью Task 3 (2026-12-05):**
+
+1. `updateBubbleMergeGroups()` получает кэш масок тел между кадрами — осознанное отклонение от дословного кода Step 4. Маска тела зависит только от `x`, `y`, `w`, `h`, `rotation`, `flip_x`, `flip_y`, `path_points` (включая ручки `in_*` / `out_*`), `shape` (когда точек пути меньше трёх) и масштаба маски; устаревшая маска недопустима. Группы по-прежнему пересчитываются в начале каждого `renderCanvas()`. Замер до правки (headless Chromium, `base-oval` 380×245): 2.6 мс на кадр при 2 флагнутых баблах, 15.1 мс при 10, 35.0 мс при 20.
+2. Смоук `tests/bubble_merge_browser_smoke.cjs` расширяется тремя кейсами сверх текста Step 1: стиль берётся с нижнего в стопке члена группы; поворот и отражение учитываются в маске тела; баблы из разных панелей не сливаются при активном режиме Comic. Продакшн-код этими кейсами не затрагивается.
+
 - [ ] **Step 1: Написать падающий смоук-тест**
 
 Смоук требует Playwright и Chromium. Они уже установлены во временный каталог `%TEMP%\sbe-browser` (Chromium 159.0.8154.6 запускается), поэтому перед запуском задать `$env:NODE_PATH = Join-Path $env:TEMP 'sbe-browser\node_modules'`. Если модуль всё же не найден, скрипт печатает `SKIP` и выходит с кодом 0 — тогда шаги 2 и 7 нельзя выполнить локально, и это нужно явно сообщить.
