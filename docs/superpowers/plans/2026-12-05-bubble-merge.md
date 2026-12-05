@@ -208,7 +208,7 @@ git commit -m "Add bubble merge grouping core module"
 
 **Interfaces:**
 - Consumes: ничего из Task 1.
-- Produces: поле `item.merge_overlap` (boolean) у каждого бабла; элемент `#mergeOverlapRow` с чекбоксом `data-key="merge_overlap"` внутри `#bubbleProps`; пара перевода `["重なる吹き出しを結合","Merge with overlapping bubbles"]`. Отдельная привязка чекбокса не нужна: `applyPropertyControl` (`editor-shell.js:3037`) уже пишет `item[key] = input.checked` для любого `data-key`, а `syncProperties` (`editor-shell.js:2616`) читает значение обратно. Спека просит чекбокс «рядом с Enable Drop Shadow»: у баблов этот чекбокс лежит в общем блоке `#shadowEffects` ниже `#bubbleProps`, поэтому строка добавляется в `#bubbleProps` сразу после Outline Style — та же панель свойств, а блок скрывается для не-баблов и dialogue-панелей.
+- Produces: поле `item.merge_overlap` (boolean) у каждого бабла; элемент `#mergeOverlapRow` с чекбоксом `data-key="merge_overlap"` внутри `#bubbleProps`; пара перевода `["重なる吹き出しを結合","Merge with overlapping bubbles"]`. Отдельная привязка чекбокса не нужна: `applyPropertyControl` (`editor-shell.js:3037`) уже пишет `item[key] = input.checked` для любого `data-key`, а `syncProperties` (`editor-shell.js:2616`) читает значение обратно. Спека просит чекбокс «рядом с Enable Drop Shadow»: у баблов этот чекбокс лежит в общем блоке `#shadowEffects` ниже `#bubbleProps`, поэтому строка добавляется в `#bubbleProps` сразу после Outline Style — та же панель свойств, а блок скрывается для не-баблов и dialogue-панелей. Правило dialogue вынесено в общую функцию `isDialoguePanelItem(item)` (`item?.shape === "dialogue" || isDialoguePreset(PRESET_BY_ID.get(item?.preset_id))`): её использует и строка свойств, и фильтр участников в Task 3, чтобы настройка не оставалась видимой у баблов, которые в слиянии не участвуют.
 
 - [ ] **Step 1: Написать падающий тест**
 
@@ -274,7 +274,7 @@ document.getElementById("bubbleProps").hidden=multiple||item?.type!=="bubble";
 на:
 
 ```js
-document.getElementById("bubbleProps").hidden=multiple||item?.type!=="bubble";const mergeOverlapRow=document.getElementById("mergeOverlapRow");if(mergeOverlapRow)mergeOverlapRow.hidden=multiple||!item||item.type!=="bubble"||isDialoguePreset(PRESET_BY_ID.get(item.preset_id));
+document.getElementById("bubbleProps").hidden=multiple||item?.type!=="bubble";const mergeOverlapRow=document.getElementById("mergeOverlapRow");if(mergeOverlapRow)mergeOverlapRow.hidden=multiple||!item||item.type!=="bubble"||isDialoguePanelItem(item);
 ```
 
 4. `web/project/editor-shell.js`, `FORGE_UI_TRANSLATIONS`. Заменить:
@@ -300,6 +300,19 @@ document.getElementById("bubbleProps").hidden=multiple||item?.type!=="bubble";co
 ```html
           <label>Outline Style<select data-key="stroke_style"><option value="solid">Solid</option><option value="double">Double</option></select></label>
           <label id="mergeOverlapRow" class="compact-check"><input data-key="merge_overlap" type="checkbox"><span>Merge with overlapping bubbles</span></label>
+```
+
+6. `web/project/editor-shell.js`, рядом с `isDialoguePreset`. Заменить:
+
+```js
+    function isDialoguePreset(preset){return Boolean(preset?.shape==="dialogue"||preset?.render_mode||preset?.dialogue_style);}
+```
+
+на:
+
+```js
+    function isDialoguePreset(preset){return Boolean(preset?.shape==="dialogue"||preset?.render_mode||preset?.dialogue_style);}
+    function isDialoguePanelItem(item){return item?.shape==="dialogue"||isDialoguePreset(PRESET_BY_ID.get(item?.preset_id));}
 ```
 
 - [ ] **Step 4: Запустить тест и убедиться, что он проходит**
@@ -329,7 +342,7 @@ git commit -m "Add merge_overlap flag and properties checkbox"
 - Test: `tests/bubble_merge_browser_smoke.cjs`
 
 **Interfaces:**
-- Consumes: `SpeechBubbleBubbleMergeCore` (Task 1), `item.merge_overlap` (Task 2).
+- Consumes: `SpeechBubbleBubbleMergeCore` (Task 1), `item.merge_overlap` и `isDialoguePanelItem(item)` (Task 2).
 - Produces: модульная переменная `bubbleMergeInfo: Map<id, { groupId, isFirst, parentId, members }>` и функции `updateBubbleMergeGroups()`, `isBubbleMergeParticipant(item)`, `bubbleMergeMode()`, `bubbleLocalToDocument(item, localX, localY, w, h)`, `bubbleBodyMask(item, scale)`, `bubbleBodiesOverlap(first, second)`, `bubbleUnionMask(members, styleItem)`, `bubbleLayerSet(source, styleItem, shadowEnabled, shadowX, shadowY, shadowBlur)`.
 
 - [ ] **Step 1: Написать падающий смоук-тест**
@@ -381,6 +394,33 @@ async function darkPixels(page, rect) {
   }, rect);
 }
 
+async function checkboxChecks(page) {
+  return page.evaluate(() => {
+    state.elements.length = 0;
+    const bubble = defaultBubble("base-oval");
+    bubble.x = 100; bubble.y = 100; bubble.tail = "none"; bubble.comic_scope = "free"; bubble.general_comic_scope = "page";
+    const legacy = defaultBubble("base-oval");
+    legacy.x = 300; legacy.y = 140; legacy.tail = "none"; legacy.shape = "dialogue";
+    const dialogue = defaultBubble("rpg-dialogue-box-no-marker");
+    state.elements.push(bubble, legacy, dialogue);
+    const rowHidden = item => {
+      setSelection([item.id], item.id);
+      syncProperties();
+      return document.getElementById("mergeOverlapRow").hidden;
+    };
+    const bubbleRowHidden = rowHidden(bubble);
+    document.querySelector("#mergeOverlapRow input").click();
+    const layout = JSON.parse(currentLayoutJson());
+    return {
+      bubbleRowHidden,
+      toggled: bubble.merge_overlap === true,
+      inLayout: layout.elements.find(element => element.id === bubble.id)?.merge_overlap === true,
+      legacyRowHidden: rowHidden(legacy),
+      dialogueRowHidden: rowHidden(dialogue),
+    };
+  });
+}
+
 (async () => {
   const server = spawn(process.env.PYTHON || "python", ["-u", "tests/serve_browser_test.py"], { cwd: path.resolve(__dirname, "..") });
   server.stderr.on("data", () => {});
@@ -412,6 +452,13 @@ async function darkPixels(page, rect) {
     assert.equal(merged.groups, 2, "flagged overlapping bubbles form one group of two");
     assert.equal(await darkPixels(page, merged.second), 0, "flagged overlapping bubbles have no inner border");
     assert.ok(await darkPixels(page, merged.first) > 0, "the merged outline is still drawn");
+
+    const checkbox = await checkboxChecks(page);
+    assert.equal(checkbox.bubbleRowHidden, false, "the merge checkbox is visible for a regular bubble");
+    assert.equal(checkbox.toggled, true, "clicking the checkbox sets item.merge_overlap");
+    assert.equal(checkbox.inLayout, true, "merge_overlap reaches the serialized layout");
+    assert.equal(checkbox.legacyRowHidden, true, "the checkbox is hidden for a legacy shape=dialogue bubble");
+    assert.equal(checkbox.dialogueRowHidden, true, "the checkbox is hidden for a dialogue preset");
     assert.deepEqual(pageErrors, []);
     console.log("bubble_merge_browser_smoke: OK");
   } finally {
@@ -462,7 +509,7 @@ const BubbleMergeCore = globalThis.SpeechBubbleBubbleMergeCore || null;
 ```js
     let bubbleMergeInfo=new Map();
     function bubbleMergeMode(){return generalComicEditor?.isActive()?"general":comicEditor?.isActive()?"comic":"single";}
-    function isBubbleMergeParticipant(item){if(!item||item.type!=="bubble"||item.visible===false||item.merge_overlap!==true||item.shape==="dialogue")return false;return !isDialoguePreset(PRESET_BY_ID.get(item.preset_id));}
+    function isBubbleMergeParticipant(item){if(!item||item.type!=="bubble"||item.visible===false||item.merge_overlap!==true)return false;return !isDialoguePanelItem(item);}
     function bubbleLocalToDocument(item,localX,localY,w,h){
       const angle=(Number(item.rotation)||0)*Math.PI/180,cos=Math.cos(angle),sin=Math.sin(angle),px=(localX-w/2)*(item.flip_x?-1:1),py=(localY-h/2)*(item.flip_y?-1:1);
       return {x:(Number(item.x)||0)+w/2+px*cos-py*sin,y:(Number(item.y)||0)+h/2+px*sin+py*cos};
