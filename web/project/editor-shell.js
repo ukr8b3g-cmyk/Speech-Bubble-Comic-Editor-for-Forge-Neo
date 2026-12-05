@@ -4,6 +4,7 @@
     if(isPaletteWindow)document.documentElement.dataset.paletteWindow="1";
     const uiEnglish=()=>document.documentElement.lang==="en";
     const uiText=(ja,en)=>uiEnglish()?en:ja;
+    const BubbleMergeCore = globalThis.SpeechBubbleBubbleMergeCore || null;
     const PROJECT_STORAGE_PREFIX = "speech-bubble/project-editor/";
     const requestedProjectId = params.get("projectId") || "";
     const jsonKey = params.get("jsonKey") || (params.get("host") === "forge-project" ? `${PROJECT_STORAGE_PREFIX}${requestedProjectId}` : `speech_bubble:standalone:${Date.now()}`);
@@ -1510,14 +1511,79 @@
     function drawDialogueDecoration(target,style,w,h){target.save();target.lineCap="round";target.lineJoin="round";if(style==="pink"){const blossom=(cx,cy,size)=>{target.fillStyle="#f2a5ba";for(let index=0;index<5;index++){const angle=index*Math.PI*2/5-Math.PI/2;target.beginPath();target.ellipse(cx+Math.cos(angle)*size*.72,cy+Math.sin(angle)*size*.72,size*.45,size*.7,angle,0,Math.PI*2);target.fill();}target.fillStyle="#fff3a6";target.beginPath();target.arc(cx,cy,size*.18,0,Math.PI*2);target.fill();};blossom(w*.14,h*.84,Math.min(w,h)*.045);blossom(w*.86,h*.16,Math.min(w,h)*.04);}else if(style==="blue"){target.fillStyle="#8fb9e8";for(const [cx,cy,r] of [[.13,.15,.018],[.18,.12,.012],[.86,.84,.02],[.81,.88,.012]]){target.beginPath();target.arc(w*cx,h*cy,Math.min(w,h)*r,0,Math.PI*2);target.fill();}}else if(style==="ivory"){target.strokeStyle="#9b8268";target.lineWidth=Math.max(1,Math.min(w,h)*.008);target.beginPath();target.moveTo(w*.1,h*.86);target.bezierCurveTo(w*.14,h*.76,w*.17,h*.72,w*.22,h*.68);target.stroke();target.beginPath();target.ellipse(w*.15,h*.77,w*.035,h*.015,-.6,0,Math.PI*2);target.stroke();target.beginPath();target.ellipse(w*.2,h*.69,w*.035,h*.015,.5,0,Math.PI*2);target.stroke();}target.restore();}
     function dialogueAssetImage(preset){const src=String(preset?.asset_src||"");if(!src)return null;if(!bubblePreviewImageCache.has(src)){const image=new Image();image.onload=()=>requestRender({canvas:true,preview:true});image.onerror=()=>console.warn(`Speech Bubble dialogue asset could not be loaded: ${src}`);image.src=new URL(src,location.href).href;bubblePreviewImageCache.set(src,image);}return bubblePreviewImageCache.get(src);}
     function drawDialoguePanel(target,item,preset,w,h){const settings=dialogueSettings(preset),style=String(item.dialogue_style||settings.style||"rpg").toLowerCase(),asset=dialogueAssetImage(preset);if(asset?.complete&&asset.naturalWidth){target.drawImage(asset,0,0,w,h);return;}const outerColor=item.dialogue_outer_color||settings.outerColor,borderColor=item.stroke||item.dialogue_border_color||settings.borderColor,fillColor=item.fill||item.dialogue_fill_color||settings.fillColor,outerEdge=Math.max(0,finiteOr(item.dialogue_outer_edge,settings.outerEdge)),borderWidth=Math.max(0,finiteOr(item.dialogue_border_width,settings.borderWidth)),radius=Math.max(0,finiteOr(item.dialogue_corner_radius,settings.cornerRadius));if(style==="rpg"){fillDialogueRoundedRect(target,0,0,w,h,radius,outerColor);const edge=Math.min(outerEdge,Math.min(w,h)/4);fillDialogueRoundedRect(target,edge,edge,w-edge*2,h-edge*2,Math.max(0,radius-edge),borderColor);const inner=Math.min(edge+borderWidth,Math.min(w,h)/3);fillDialogueRoundedRect(target,inner,inner,w-inner*2,h-inner*2,Math.max(0,radius-inner),fillColor);}else{fillDialogueRoundedRect(target,0,0,w,h,radius,fillColor);strokeDialogueRoundedRect(target,0,0,w,h,radius,borderColor,borderWidth);drawDialogueDecoration(target,style,w,h);}}
-    function drawDialogueShape(item,preset){const x=Number(item.x)||0,y=Number(item.y)||0,w=Math.max(1,Number(item.w)||1),h=Math.max(1,Number(item.h)||1);ctx.save();ctx.globalAlpha=Math.max(0,Math.min(1,finiteOr(item.opacity,1)));ctx.translate(x+w/2,y+h/2);ctx.rotate((Number(item.rotation)||0)*Math.PI/180);ctx.scale(item.flip_x?-1:1,item.flip_y?-1:1);ctx.translate(-w/2,-h/2);drawDialoguePanel(ctx,item,preset,w,h);ctx.restore();}
+    let bubbleMergeInfo=new Map();
+    function bubbleMergeMode(){return generalComicEditor?.isActive()?"general":comicEditor?.isActive()?"comic":"single";}
+    function isBubbleMergeParticipant(item){if(!item||item.type!=="bubble"||item.visible===false||item.merge_overlap!==true)return false;return !isDialoguePanelItem(item);}
+    function bubbleLocalToDocument(item,localX,localY,w,h){
+      const angle=(Number(item.rotation)||0)*Math.PI/180,cos=Math.cos(angle),sin=Math.sin(angle),px=(localX-w/2)*(item.flip_x?-1:1),py=(localY-h/2)*(item.flip_y?-1:1);
+      return {x:(Number(item.x)||0)+w/2+px*cos-py*sin,y:(Number(item.y)||0)+h/2+px*sin+py*cos};
+    }
+    function bubbleBodyMask(item,scale){
+      const x=Number(item.x)||0,y=Number(item.y)||0,w=Math.max(1,Number(item.w)||1),h=Math.max(1,Number(item.h)||1),points=sampleBubblePoints(item,w,h,28).map(point=>bubbleLocalToDocument(item,point.x,point.y,w,h));
+      let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+      for(const point of points){minX=Math.min(minX,point.x);maxX=Math.max(maxX,point.x);minY=Math.min(minY,point.y);maxY=Math.max(maxY,point.y);}
+      const width=Math.max(1,Math.ceil((maxX-minX)*scale)),height=Math.max(1,Math.ceil((maxY-minY)*scale)),surface=document.createElement("canvas");surface.width=width;surface.height=height;
+      const target=surface.getContext("2d");target.setTransform(scale,0,0,scale,-minX*scale,-minY*scale);target.translate(x+w/2,y+h/2);target.rotate((Number(item.rotation)||0)*Math.PI/180);target.scale(item.flip_x?-1:1,item.flip_y?-1:1);target.translate(-w/2,-h/2);target.fillStyle="#fff";traceBubbleBody(target,item,w,h);target.fill();
+      const pixels=target.getImageData(0,0,width,height).data,data=new Uint8Array(width*height);let area=0;
+      for(let index=0;index<data.length;index++){if(pixels[index*4+3]>=128){data[index]=1;area++;}}
+      return {left:minX,top:minY,right:minX+width/scale,bottom:minY+height/scale,scale,width,height,data,area};
+    }
+    function bubbleBodiesOverlap(first,second){
+      if(!first||!second||!first.area||!second.area)return false;
+      const scale=first.scale,left=Math.max(first.left,second.left),top=Math.max(first.top,second.top),right=Math.min(first.right,second.right),bottom=Math.min(first.bottom,second.bottom);
+      if(right<=left||bottom<=top)return false;
+      const startX=Math.max(0,Math.ceil((left-first.left)*scale)),endX=Math.min(first.width,Math.floor((right-first.left)*scale)),startY=Math.max(0,Math.ceil((top-first.top)*scale)),endY=Math.min(first.height,Math.floor((bottom-first.top)*scale));
+      let count=0;
+      for(let row=startY;row<endY;row++){
+        const otherRow=Math.floor((first.top+(row+.5)/scale-second.top)*scale);if(otherRow<0||otherRow>=second.height)continue;
+        const firstOffset=row*first.width,secondOffset=otherRow*second.width;
+        for(let column=startX;column<endX;column++){
+          const otherColumn=Math.floor((first.left+(column+.5)/scale-second.left)*scale);if(otherColumn<0||otherColumn>=second.width)continue;
+          if(first.data[firstOffset+column]&&second.data[secondOffset+otherColumn])count++;
+        }
+      }
+      return count/Math.min(first.area,second.area)>=BubbleMergeCore.MERGE_MIN_OVERLAP_RATIO;
+    }
+    function updateBubbleMergeGroups(){
+      bubbleMergeInfo=new Map();
+      if(!BubbleMergeCore)return;
+      const participants=state.elements.filter(isBubbleMergeParticipant);
+      if(participants.length<2)return;
+      const mode=bubbleMergeMode();let biggest=1;
+      for(const item of participants){const w=Math.max(1,Number(item.w)||1),h=Math.max(1,Number(item.h)||1),angle=(Number(item.rotation)||0)*Math.PI/180;biggest=Math.max(biggest,w*Math.abs(Math.cos(angle))+h*Math.abs(Math.sin(angle)),w*Math.abs(Math.sin(angle))+h*Math.abs(Math.cos(angle)));}
+      const scale=Math.min(1,BubbleMergeCore.MAX_BODY_MASK_SIDE/biggest),masks=new Map();
+      const maskFor=item=>{if(!masks.has(item.id))masks.set(item.id,bubbleBodyMask(item,scale));return masks.get(item.id);};
+      bubbleMergeInfo=BubbleMergeCore.computeBubbleMergeGroups(participants,{panelKey:item=>BubbleMergeCore.bubblePanelKey(item,mode),overlaps:(a,b)=>bubbleBodiesOverlap(maskFor(a),maskFor(b))});
+    }
+    function bubbleUnionMask(members,styleItem){
+      const strokeWidth=Math.max(0,Number(styleItem.stroke_width)||0),strokeStyle=styleItem.stroke_style==="double"?"double":"solid",shadowReach=styleItem.shadow_enabled?Math.max(0,Number(styleItem.shadow_blur)||0)*2+Math.max(Math.abs(Number(styleItem.shadow_x)||0),Math.abs(Number(styleItem.shadow_y)||0)):0,outlineReach=strokeStyle==="double"?strokeWidth*2.5:strokeWidth,padding=Math.ceil(outlineReach+shadowReach)+3;
+      const shapes=members.map(member=>{const w=Math.max(1,Number(member.w)||1),h=Math.max(1,Number(member.h)||1),tails=allTailGeometries(member,w,h),dots=member.tail_style==="dots"?thoughtTailCircles(member,w,h):[],local=[...sampleBubblePoints(member,w,h,28).map(point=>[point.x,point.y]),...tails.flat(),...dots.flatMap(circle=>[[circle.x-circle.r,circle.y-circle.r],[circle.x+circle.r,circle.y+circle.r]])];return {member,w,h,tails,dots,points:local.map(([lx,ly])=>bubbleLocalToDocument(member,lx,ly,w,h))};});
+      let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+      for(const shape of shapes)for(const point of shape.points){minX=Math.min(minX,point.x);maxX=Math.max(maxX,point.x);minY=Math.min(minY,point.y);maxY=Math.max(maxY,point.y);}
+      const width=Math.max(1,Math.ceil(maxX-minX+padding*2)),height=Math.max(1,Math.ceil(maxY-minY+padding*2)),mask=document.createElement("canvas");mask.width=width;mask.height=height;const target=mask.getContext("2d");
+      target.translate(-minX+padding,-minY+padding);target.fillStyle="#fff";
+      for(const shape of shapes){const {member,w,h}=shape,x=Number(member.x)||0,y=Number(member.y)||0;target.save();target.translate(x+w/2,y+h/2);target.rotate((Number(member.rotation)||0)*Math.PI/180);target.scale(member.flip_x?-1:1,member.flip_y?-1:1);target.translate(-w/2,-h/2);for(const points of shape.tails){target.beginPath();target.moveTo(...points[0]);points.slice(1).forEach(point=>target.lineTo(...point));target.closePath();target.fill();}for(const circle of shape.dots){target.beginPath();target.arc(circle.x,circle.y,circle.r,0,Math.PI*2);target.fill();}traceBubbleBody(target,member,w,h);target.fill();target.restore();}
+      return {mask,width,height,offsetX:minX-padding,offsetY:minY-padding};
+    }
+    function bubbleLayerSet(source,styleItem,shadowEnabled,shadowX,shadowY,shadowBlur){
+      const strokeWidth=Math.max(0,Number(styleItem.stroke_width)||0),strokeStyle=styleItem.stroke_style==="double"?"double":"solid",shadowLayer=document.createElement("canvas");shadowLayer.width=source.width;shadowLayer.height=source.height;
+      if(shadowEnabled){const shadowContext=shadowLayer.getContext("2d");shadowContext.filter=shadowBlur?`blur(${shadowBlur}px)`:"none";shadowContext.drawImage(source,shadowX,shadowY);shadowContext.filter="none";shadowContext.globalCompositeOperation="source-in";shadowContext.fillStyle=styleItem.shadow_color||"#000";shadowContext.fillRect(0,0,source.width,source.height);}
+      const outlineLayers=[];if(strokeWidth>0){if(strokeStyle==="double"){outlineLayers.push(dilatedLayer(source,strokeWidth*2.35,styleItem.stroke||"#111"),dilatedLayer(source,strokeWidth*1.45,styleItem.fill||"#fff"),dilatedLayer(source,strokeWidth*.65,styleItem.stroke||"#111"));}else outlineLayers.push(dilatedLayer(source,strokeWidth,styleItem.stroke||"#111"));}
+      return {shadowLayer,outlineLayers};
+    }
     function drawShape(item){
       const preset=PRESET_BY_ID.get(item?.preset_id);if(isDialoguePreset(preset)){drawDialogueShape(item,preset);return;}
-      const x=Number(item.x)||0,y=Number(item.y)||0,w=Math.max(1,Number(item.w)||1),h=Math.max(1,Number(item.h)||1),strokeWidth=Math.max(0,Number(item.stroke_width)||0),strokeStyle=item.stroke_style==="double"?"double":"solid",shadowEnabled=!!item.shadow_enabled,shadowX=Number(item.shadow_x)||0,shadowY=Number(item.shadow_y)||0,shadowBlur=Math.max(0,Number(item.shadow_blur)||0),shadowReach=shadowEnabled?shadowBlur*2+Math.max(Math.abs(shadowX),Math.abs(shadowY)):0,tailSets=allTailGeometries(item,w,h),tailPoints=tailSets.flat(),dotCircles=item.tail_style==="dots"?thoughtTailCircles(item,w,h):[],bodyPoints=sampleBubblePoints(item,w,h,28),xs=[0,w,...bodyPoints.map(point=>point.x),...tailPoints.map(point=>point[0]),...dotCircles.flatMap(circle=>[circle.x-circle.r,circle.x+circle.r])],ys=[0,h,...bodyPoints.map(point=>point.y),...tailPoints.map(point=>point[1]),...dotCircles.flatMap(circle=>[circle.y-circle.r,circle.y+circle.r])],minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys),outlineReach=strokeStyle==="double"?strokeWidth*2.5:strokeWidth,padding=Math.ceil(outlineReach+shadowReach)+3,localWidth=Math.max(1,Math.ceil(maxX-minX+padding*2)),localHeight=Math.max(1,Math.ceil(maxY-minY+padding*2)),offsetX=-minX+padding,offsetY=-minY+padding;
+      const merge=bubbleMergeInfo.get(item.id),styleItem=merge?(state.elements.find(element=>element.id===merge.parentId)||item):item;
+      const x=Number(item.x)||0,y=Number(item.y)||0,w=Math.max(1,Number(item.w)||1),h=Math.max(1,Number(item.h)||1),strokeWidth=Math.max(0,Number(styleItem.stroke_width)||0),strokeStyle=styleItem.stroke_style==="double"?"double":"solid",shadowEnabled=!!styleItem.shadow_enabled,shadowX=Number(styleItem.shadow_x)||0,shadowY=Number(styleItem.shadow_y)||0,shadowBlur=Math.max(0,Number(styleItem.shadow_blur)||0),shadowReach=shadowEnabled?shadowBlur*2+Math.max(Math.abs(shadowX),Math.abs(shadowY)):0,tailSets=allTailGeometries(item,w,h),tailPoints=tailSets.flat(),dotCircles=item.tail_style==="dots"?thoughtTailCircles(item,w,h):[],bodyPoints=sampleBubblePoints(item,w,h,28),xs=[0,w,...bodyPoints.map(point=>point.x),...tailPoints.map(point=>point[0]),...dotCircles.flatMap(circle=>[circle.x-circle.r,circle.x+circle.r])],ys=[0,h,...bodyPoints.map(point=>point.y),...tailPoints.map(point=>point[1]),...dotCircles.flatMap(circle=>[circle.y-circle.r,circle.y+circle.r])],minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys),outlineReach=strokeStyle==="double"?strokeWidth*2.5:strokeWidth,padding=Math.ceil(outlineReach+shadowReach)+3,localWidth=Math.max(1,Math.ceil(maxX-minX+padding*2)),localHeight=Math.max(1,Math.ceil(maxY-minY+padding*2)),offsetX=-minX+padding,offsetY=-minY+padding,opacity=Math.max(0,Math.min(1,finiteOr(styleItem.opacity,1)));
       const mask=document.createElement("canvas");mask.width=localWidth;mask.height=localHeight;const maskContext=mask.getContext("2d");maskContext.translate(offsetX,offsetY);maskContext.fillStyle="#fff";for(const points of tailSets){maskContext.beginPath();maskContext.moveTo(...points[0]);points.slice(1).forEach(point=>maskContext.lineTo(...point));maskContext.closePath();maskContext.fill();}for(const circle of dotCircles){maskContext.beginPath();maskContext.arc(circle.x,circle.y,circle.r,0,Math.PI*2);maskContext.fill();}traceBubbleBody(maskContext,item,w,h);maskContext.fill();
-      const shadowLayer=document.createElement("canvas");shadowLayer.width=localWidth;shadowLayer.height=localHeight;if(shadowEnabled){const shadowContext=shadowLayer.getContext("2d");shadowContext.filter=shadowBlur?`blur(${shadowBlur}px)`:"none";shadowContext.drawImage(mask,shadowX,shadowY);shadowContext.filter="none";shadowContext.globalCompositeOperation="source-in";shadowContext.fillStyle=item.shadow_color||"#000";shadowContext.fillRect(0,0,localWidth,localHeight);}
-      const fillLayer=dilatedLayer(mask,0,item.fill||"#fff"),outlineLayers=[];if(strokeWidth>0){if(strokeStyle==="double"){outlineLayers.push(dilatedLayer(mask,strokeWidth*2.35,item.stroke||"#111"),dilatedLayer(mask,strokeWidth*1.45,item.fill||"#fff"),dilatedLayer(mask,strokeWidth*.65,item.stroke||"#111"));}else outlineLayers.push(dilatedLayer(mask,strokeWidth,item.stroke||"#111"));}
-      ctx.save();ctx.globalAlpha=Math.max(0,Math.min(1,finiteOr(item.opacity,1)));ctx.translate(x+w/2,y+h/2);ctx.rotate((Number(item.rotation)||0)*Math.PI/180);ctx.scale(item.flip_x?-1:1,item.flip_y?-1:1);ctx.translate(-w/2,-h/2);if(shadowEnabled)ctx.drawImage(shadowLayer,minX-padding,minY-padding);outlineLayers.forEach(layer=>ctx.drawImage(layer,minX-padding,minY-padding));ctx.drawImage(fillLayer,minX-padding,minY-padding);drawBubbleDecoration(ctx,item,w,h);ctx.restore();
+      const fillLayer=dilatedLayer(mask,0,styleItem.fill||"#fff");
+      if(merge?.isFirst){
+        const union=bubbleUnionMask(merge.members,styleItem),layers=bubbleLayerSet(union.mask,styleItem,shadowEnabled,shadowX,shadowY,shadowBlur);
+        ctx.save();ctx.globalAlpha=opacity;if(shadowEnabled)ctx.drawImage(layers.shadowLayer,union.offsetX,union.offsetY);layers.outlineLayers.forEach(layer=>ctx.drawImage(layer,union.offsetX,union.offsetY));ctx.restore();
+      }
+      ctx.save();ctx.globalAlpha=opacity;ctx.translate(x+w/2,y+h/2);ctx.rotate((Number(item.rotation)||0)*Math.PI/180);ctx.scale(item.flip_x?-1:1,item.flip_y?-1:1);ctx.translate(-w/2,-h/2);
+      if(!merge){const layers=bubbleLayerSet(mask,styleItem,shadowEnabled,shadowX,shadowY,shadowBlur);if(shadowEnabled)ctx.drawImage(layers.shadowLayer,minX-padding,minY-padding);layers.outlineLayers.forEach(layer=>ctx.drawImage(layer,minX-padding,minY-padding));}
+      ctx.drawImage(fillLayer,minX-padding,minY-padding);drawBubbleDecoration(ctx,item,w,h);ctx.restore();
     }
     function drawText(item) { const w=Math.max(1,Number(item.w)||1),h=Math.max(1,Number(item.h)||1),size=integerFontSize(item.font_size),family=textCanvasFamily(item),pad=textPadding(item),scaleX=fontScaleFactor(item,"font_scale_x"),scaleY=fontScaleFactor(item,"font_scale_y"),logicalW=w/scaleX,padX=pad/scaleX,padY=pad/scaleY,spacing=trackingPixels(item,size),strokeWidth=Number(item.stroke_width)||0;ctx.save();ctx.translate((Number(item.x)||0)+w/2,(Number(item.y)||0)+h/2);ctx.rotate((Number(item.rotation)||0)*Math.PI/180);ctx.translate(-w/2,-h/2);ctx.scale(scaleX,scaleY);ctx.font=`${item.italic?"italic ":""}${item.bold?"700 ":""}${size}px "${family}", sans-serif`;ctx.fillStyle=item.color||"#111";ctx.strokeStyle=item.stroke_color||"#fff";ctx.lineWidth=strokeWidth*2;ctx.textBaseline="top";if(item.shadow_enabled){ctx.shadowColor=item.shadow_color||"#000";ctx.shadowOffsetX=(Number(item.shadow_x)||0)/scaleX;ctx.shadowOffsetY=(Number(item.shadow_y)||0)/scaleY;ctx.shadowBlur=Math.max(0,Number(item.shadow_blur)||0)/Math.sqrt(scaleX*scaleY);}const lines=String(item.text||"").split("\n");if(String(item.writing||"").startsWith("vertical")){drawVerticalTextColumns(ctx,item,logicalW,padX,padY,size,spacing,strokeWidth);}else{const lineH=size*1.2;lines.forEach((line,i)=>{const tw=measureTrackedText(line,spacing),tx=item.align==="left"?padX:item.align==="right"?logicalW-padX-tw:(logicalW-tw)/2,ty=padY+i*lineH;drawTrackedText(line,tx,ty,spacing,strokeWidth);if(item.underline)ctx.fillRect(tx,ty+size,tw,Math.max(1,size/18));if(item.strikethrough)ctx.fillRect(tx,ty+size*.55,tw,Math.max(1,size/18));});}ctx.restore(); }
     function sfxImageFor(item){
@@ -2498,6 +2564,7 @@ function drawBasicSymbol(item,kind){const x=Number(item.x)||0,y=Number(item.y)||
     function renderCanvas(){
       const started=DEBUG_RENDER?performance.now():0;
       normalizePinnedFrameOrder();
+      updateBubbleMergeGroups();
       setCanvasSize(); ctx.clearRect(0,0,state.width,state.height);
       if(generalComicEditor?.isActive()){
         generalComicEditor.drawUnderlay(ctx,{overlay:comicOverlayExport,phase:"base"});
