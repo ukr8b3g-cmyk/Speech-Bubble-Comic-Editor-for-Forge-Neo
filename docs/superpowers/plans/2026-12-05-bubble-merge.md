@@ -208,7 +208,7 @@ git commit -m "Add bubble merge grouping core module"
 
 **Interfaces:**
 - Consumes: ничего из Task 1.
-- Produces: поле `item.merge_overlap` (boolean) у каждого бабла; элемент `#mergeOverlapRow` с чекбоксом `data-key="merge_overlap"` внутри `#bubbleProps`; пара перевода `["重なる吹き出しを結合","Merge with overlapping bubbles"]`. Отдельная привязка чекбокса не нужна: `applyPropertyControl` (`editor-shell.js:3037`) уже пишет `item[key] = input.checked` для любого `data-key`, а `syncProperties` (`editor-shell.js:2616`) читает значение обратно. Спека просит чекбокс «рядом с Enable Drop Shadow»: у баблов этот чекбокс лежит в общем блоке `#shadowEffects` ниже `#bubbleProps`, поэтому строка добавляется в `#bubbleProps` сразу после Outline Style — та же панель свойств, а блок скрывается для не-баблов и dialogue-панелей. Правило dialogue вынесено в общую функцию `isDialoguePanelItem(item)` (`item?.shape === "dialogue" || isDialoguePreset(PRESET_BY_ID.get(item?.preset_id))`): её использует и строка свойств, и фильтр участников в Task 3, чтобы настройка не оставалась видимой у баблов, которые в слиянии не участвуют.
+- Produces: поле `item.merge_overlap` (boolean) у каждого бабла; элемент `#mergeOverlapRow` с чекбоксом `data-key="merge_overlap"` внутри `#bubbleProps`; пара перевода `["重なる吹き出しを結合","Merge with overlapping bubbles"]`. Отдельная привязка чекбокса не нужна: `applyPropertyControl` (`editor-shell.js:3115`) уже пишет `item[key] = input.checked` для любого `data-key`, а `syncProperties` (`editor-shell.js:2676`) читает значение обратно. Спека просит чекбокс «рядом с Enable Drop Shadow»: у баблов этот чекбокс лежит в общем блоке `#shadowEffects` ниже `#bubbleProps`, поэтому строка добавляется в `#bubbleProps` сразу после Outline Style — та же панель свойств, а блок скрывается для не-баблов и dialogue-панелей. Правило dialogue вынесено в общую функцию `isDialoguePanelItem(item)` (`item?.shape === "dialogue" || isDialoguePreset(PRESET_BY_ID.get(item?.preset_id))`): её использует и строка свойств, и фильтр участников в Task 3, чтобы настройка не оставалась видимой у баблов, которые в слиянии не участвуют.
 
 - [ ] **Step 1: Написать падающий тест**
 
@@ -1316,6 +1316,11 @@ git status --short
 ```
 
 Ожидается: гейт зелёный, в `git status` нет изменённых файлов, кроме чужих неотслеживаемых (`.idea/`, `MERGE_REQUEST.md`, `config/`, `tools/dev_server.py`).
+
+## Решения человека по итогам финального ревью (2026-12-05)
+
+1. Pillow: прозрачность родителя применяется на этапе покраски, а не масштабированием готового слоя участника. В слитой группе тело не-родителя больше не выходит плотнее тела родителя (в редакторе обе зоны дают одинаковую плотность); зона перекрытия по-прежнему смешивается дважды — это принятое ограничение спеки. Абсолютное расхождение «Canvas 192 против Pillow 127» для любого одиночного бабла предсуществующее и не закрывается.
+2. Тесты на четыре случая добавляются в оба раннера (`tests/test_bubble_merge_renderer.py` и `tests/bubble_merge_browser_smoke.cjs`): цепочка из трёх и более баблов, стиль обводки `double`, хвосты и точки мысли в маске объединения, `opacity < 1` с одинаковой плотностью тела у всех участников.
 
 
 

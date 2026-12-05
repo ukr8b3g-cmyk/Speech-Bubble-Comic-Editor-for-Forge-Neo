@@ -1,7 +1,7 @@
 # Слияние пересекающихся речевых баблов по флажку
 
 Дата: 2026-12-05
-Статус: дизайн утверждён, реализации ещё нет
+Статус: дизайн утверждён, реализация выполнена по плану `docs/superpowers/plans/2026-12-05-bubble-merge.md` (Tasks 1–4)
 
 ## Цель
 
@@ -85,7 +85,7 @@
 
 ## Интерфейс
 
-- Чекбокс `<input data-key="merge_overlap" type="checkbox">` в блоке свойств бабла рядом с «Enable Drop Shadow» в `web/project-editor.html`.
+- Чекбокс `<input data-key="merge_overlap" type="checkbox">` в блоке свойств бабла `#bubbleProps` сразу после «Outline Style» в `web/project-editor.html`. «Enable Drop Shadow» у баблов лежит в общем блоке `#shadowEffects` ниже `#bubbleProps`, поэтому строка добавлена в `#bubbleProps` — та же панель свойств, а блок скрывается для не-баблов и dialogue-панелей.
 - Подпись «Merge with overlapping bubbles» и японский вариант по тому же механизму локализации, что у соседних подписей.
 - Для dialogue-панелей чекбокс скрывается.
 
