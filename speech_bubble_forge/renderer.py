@@ -2550,7 +2550,9 @@ def _render_layer(width, height, layout, font_path, supersample):
         for element in raw_elements
         if element.get("type") == "frame" and element.get("pin_to_top", True)
     ]
-    merge_groups = _bubble_merge_groups(raw_elements, scale, _bubble_merge_mode(layout))
+    # The merge masks are measured in document pixels, like the Canvas does, so the
+    # 256 px body mask budget does not shrink with the render supersample.
+    merge_groups = _bubble_merge_groups(raw_elements, 1, _bubble_merge_mode(layout))
     for element in [*normal_elements, *pinned_frames]:
         if element.get("visible") is False:
             continue
