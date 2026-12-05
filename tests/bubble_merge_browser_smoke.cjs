@@ -67,6 +67,174 @@ async function checkboxChecks(page) {
   });
 }
 
+async function styleFromParent(page) {
+  return page.evaluate(() => {
+    const makeBubble = (options) => {
+      const bubble = defaultBubble("base-oval");
+      bubble.tail = "none";
+      bubble.comic_scope = "free";
+      bubble.general_comic_scope = "page";
+      bubble.merge_overlap = true;
+      Object.assign(bubble, options);
+      return bubble;
+    };
+    state.elements.length = 0;
+    const parent = makeBubble({ x: 100, y: 100, fill: "#ff0000", stroke: "#0000ff" });
+    const child = makeBubble({ x: 300, y: 140, fill: "#00ff00", stroke: "#ffff00" });
+    state.elements.push(parent, child);
+    state.backgroundVisible = false;
+    renderCanvas();
+    const context = canvas.getContext("2d");
+    const pixel = (x, y) => Array.from(context.getImageData(x, y, 1, 1).data);
+    return {
+      groups: bubbleMergeInfo.size,
+      parentId: bubbleMergeInfo.get(child.id)?.parentId,
+      parentElementId: parent.id,
+      childFill: pixel(640, 262),
+      childFillInner: pixel(560, 262),
+    };
+  });
+}
+
+async function rotatedGeometry(page) {
+  return page.evaluate(() => {
+    const stripPath = (x0, x1) => [[x0, 0], [x1, 0], [x1, 1], [x0, 1]].map(([x, y]) => ({ x, y, in_x: x, in_y: y, out_x: x, out_y: y }));
+    const makeBubble = (options) => {
+      const bubble = defaultBubble("base-oval");
+      bubble.tail = "none";
+      bubble.comic_scope = "free";
+      bubble.general_comic_scope = "page";
+      bubble.merge_overlap = true;
+      Object.assign(bubble, options);
+      return bubble;
+    };
+    const run = (items) => {
+      state.elements.length = 0;
+      items.forEach(item => state.elements.push(item));
+      state.backgroundVisible = false;
+      renderCanvas();
+      return bubbleMergeInfo.size;
+    };
+    const left = stripPath(0, 0.4);
+    const right = stripPath(0.6, 1);
+    return {
+      rotatedOverlap: run([
+        makeBubble({ x: 250, y: 100, w: 200, h: 200, path_points: left }),
+        makeBubble({ x: 150, y: 100, w: 200, h: 200, rotation: 180, path_points: left }),
+      ]),
+      rotatedApart: run([
+        makeBubble({ x: 100, y: 100, w: 200, h: 200, path_points: left }),
+        makeBubble({ x: 150, y: 100, w: 200, h: 200, rotation: 180, path_points: left }),
+      ]),
+      flippedApart: run([
+        makeBubble({ x: 100, y: 100, w: 200, h: 200, path_points: left }),
+        makeBubble({ x: 100, y: 100, w: 200, h: 200, flip_x: true, path_points: left }),
+      ]),
+      flippedOverlap: run([
+        makeBubble({ x: 100, y: 100, w: 200, h: 200, path_points: left }),
+        makeBubble({ x: 0, y: 100, w: 200, h: 200, flip_x: true, path_points: left }),
+      ]),
+      pathMoved: run([
+        makeBubble({ x: 100, y: 100, w: 200, h: 200, path_points: left }),
+        makeBubble({ x: 150, y: 100, w: 200, h: 200, path_points: right }),
+      ]),
+    };
+  });
+}
+
+async function comicPanelSplit(page) {
+  return page.evaluate(() => {
+    const makeBubble = (options) => {
+      const bubble = defaultBubble("base-oval");
+      bubble.tail = "none";
+      bubble.merge_overlap = true;
+      Object.assign(bubble, options);
+      return bubble;
+    };
+    const run = (items) => {
+      state.elements.length = 0;
+      items.forEach(item => state.elements.push(item));
+      state.backgroundVisible = false;
+      renderCanvas();
+      return bubbleMergeInfo.size;
+    };
+    const inPanel = (panelId, x, y) => makeBubble({ x, y, comic_scope: "panel", comic_panel_id: panelId, comic_stack: "above_image" });
+    return {
+      mode: bubbleMergeMode(),
+      differentPanels: run([inPanel("p1", 100, 100), inPanel("p2", 300, 140)]),
+      samePanel: run([inPanel("p1", 100, 100), inPanel("p1", 300, 140)]),
+    };
+  });
+}
+
+async function maskCacheInvalidation(page) {
+  return page.evaluate(() => {
+    const stripPath = (x0, x1) => [[x0, 0], [x1, 0], [x1, 1], [x0, 1]].map(([x, y]) => ({ x, y, in_x: x, in_y: y, out_x: x, out_y: y }));
+    const makeBubble = (options) => {
+      const bubble = defaultBubble("base-oval");
+      bubble.tail = "none";
+      bubble.comic_scope = "free";
+      bubble.general_comic_scope = "page";
+      bubble.merge_overlap = true;
+      Object.assign(bubble, options);
+      return bubble;
+    };
+    const left = stripPath(0, 0.4);
+    const right = stripPath(0.6, 1);
+    state.elements.length = 0;
+    const anchor = makeBubble({ x: 2000, y: 100, w: 400, h: 400 });
+    const first = makeBubble({ x: 100, y: 100, w: 200, h: 200, path_points: left });
+    const second = makeBubble({ x: 150, y: 100, w: 200, h: 200, path_points: left });
+    state.elements.push(anchor, first, second);
+    state.backgroundVisible = false;
+    const reset = () => {
+      first.x = 100; first.y = 100; first.w = 200; first.h = 200; first.rotation = 0; first.flip_x = false;
+      first.path_points = left.map(point => ({ ...point }));
+      second.x = 150; second.y = 100; second.w = 200; second.h = 200; second.rotation = 0; second.flip_x = false;
+      second.path_points = left.map(point => ({ ...point }));
+    };
+    reset(); renderCanvas();
+    const baseline = bubbleMergeInfo.size;
+    const cacheSize = bubbleBodyMaskCache.size;
+    reset(); second.x = 500; renderCanvas();
+    const moved = bubbleMergeInfo.size;
+    reset(); second.rotation = 180; renderCanvas();
+    const rotated = bubbleMergeInfo.size;
+    reset(); second.path_points = right.map(point => ({ ...point })); renderCanvas();
+    const pathChanged = bubbleMergeInfo.size;
+    reset(); first.w = 60; renderCanvas();
+    const resized = bubbleMergeInfo.size;
+    reset(); renderCanvas();
+    const restored = bubbleMergeInfo.size;
+    second.merge_overlap = false; renderCanvas();
+    return {
+      baseline,
+      moved,
+      rotated,
+      pathChanged,
+      resized,
+      restored,
+      cacheSize,
+      cacheAfterDrop: bubbleBodyMaskCache.size,
+      droppedCached: bubbleBodyMaskCache.has(second.id),
+      droppedGroups: bubbleMergeInfo.size,
+    };
+  });
+}
+async function dialogueBubbleRenders(page) {
+  return page.evaluate(() => {
+    state.elements.length = 0;
+    const bubble = defaultBubble("base-oval");
+    bubble.x = 100; bubble.y = 100; bubble.tail = "none"; bubble.comic_scope = "free"; bubble.general_comic_scope = "page";
+    const dialogue = defaultBubble("rpg-dialogue-box-no-marker");
+    dialogue.x = 300; dialogue.y = 100;
+    state.elements.push(bubble, dialogue);
+    state.backgroundVisible = false;
+    renderCanvas();
+    return { groups: bubbleMergeInfo.size };
+  });
+}
+
 (async () => {
   const server = spawn(process.env.PYTHON || "python", ["-u", "tests/serve_browser_test.py"], { cwd: path.resolve(__dirname, "..") });
   server.stderr.on("data", () => {});
@@ -105,6 +273,42 @@ async function checkboxChecks(page) {
     assert.equal(checkbox.inLayout, true, "merge_overlap reaches the serialized layout");
     assert.equal(checkbox.legacyRowHidden, true, "the checkbox is hidden for a legacy shape=dialogue bubble");
     assert.equal(checkbox.dialogueRowHidden, true, "the checkbox is hidden for a dialogue preset");
+    const style = await styleFromParent(page);
+    assert.equal(style.groups, 2, "the flagged pair with different styles forms one group");
+    assert.equal(style.parentId, style.parentElementId, "the lower member of the stack is the group parent");
+    assert.deepEqual(style.childFill, [255, 0, 0, 255], "the non-first member is filled with the parent colour");
+    assert.deepEqual(style.childFillInner, [255, 0, 0, 255], "the non-first member keeps the parent fill colour");
+
+    const geometry = await rotatedGeometry(page);
+    assert.equal(geometry.rotatedOverlap, 2, "rotated bodies that intersect are merged");
+    assert.equal(geometry.rotatedApart, 0, "bodies that only intersect without rotation are not merged");
+    assert.equal(geometry.flippedApart, 0, "a flipped body that moves away is not merged");
+    assert.equal(geometry.flippedOverlap, 2, "a flipped body that intersects is merged");
+    assert.equal(geometry.pathMoved, 0, "a body moved by a path change is not merged");
+
+    const cache = await maskCacheInvalidation(page);
+    assert.equal(cache.baseline, 2, "the cached scene starts merged");
+    assert.equal(cache.moved, 0, "moving a flagged member invalidates the cached mask");
+    assert.equal(cache.rotated, 0, "rotating a flagged member invalidates the cached mask");
+    assert.equal(cache.pathChanged, 0, "changing path_points invalidates the cached mask");
+    assert.equal(cache.resized, 0, "resizing a flagged member invalidates the cached mask");
+    assert.equal(cache.restored, 2, "restoring the geometry restores the merge");
+    assert.equal(cache.cacheSize, 3, "one cached body mask per participant");
+    assert.equal(cache.droppedGroups, 0, "a participant that lost the flag no longer merges");
+    assert.equal(cache.cacheAfterDrop, 2, "the mask of a dropped participant is pruned");
+    assert.equal(cache.droppedCached, false, "a dropped participant leaves no cached mask");
+
+    await page.locator('button[data-editor-mode="comic"]').click();
+    await page.waitForFunction(() => activeWorkspace === "comic" && comicEditor?.isActive?.() === true);
+    const comic = await comicPanelSplit(page);
+    assert.equal(comic.mode, "comic", "the comic workspace drives the merge panel mode");
+    assert.equal(comic.differentPanels, 0, "flagged bubbles in different comic panels are not merged");
+    assert.equal(comic.samePanel, 2, "flagged bubbles in the same comic panel are merged");
+    await page.locator('button[data-editor-mode="single"]').click();
+    await page.waitForFunction(() => activeWorkspace === "single");
+    const dialogue = await dialogueBubbleRenders(page);
+    assert.equal(dialogue.groups, 0, "a dialogue bubble is not a merge participant");
+
     assert.deepEqual(pageErrors, []);
     console.log("bubble_merge_browser_smoke: OK");
   } finally {

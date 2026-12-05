@@ -1511,7 +1511,14 @@
     function drawDialogueDecoration(target,style,w,h){target.save();target.lineCap="round";target.lineJoin="round";if(style==="pink"){const blossom=(cx,cy,size)=>{target.fillStyle="#f2a5ba";for(let index=0;index<5;index++){const angle=index*Math.PI*2/5-Math.PI/2;target.beginPath();target.ellipse(cx+Math.cos(angle)*size*.72,cy+Math.sin(angle)*size*.72,size*.45,size*.7,angle,0,Math.PI*2);target.fill();}target.fillStyle="#fff3a6";target.beginPath();target.arc(cx,cy,size*.18,0,Math.PI*2);target.fill();};blossom(w*.14,h*.84,Math.min(w,h)*.045);blossom(w*.86,h*.16,Math.min(w,h)*.04);}else if(style==="blue"){target.fillStyle="#8fb9e8";for(const [cx,cy,r] of [[.13,.15,.018],[.18,.12,.012],[.86,.84,.02],[.81,.88,.012]]){target.beginPath();target.arc(w*cx,h*cy,Math.min(w,h)*r,0,Math.PI*2);target.fill();}}else if(style==="ivory"){target.strokeStyle="#9b8268";target.lineWidth=Math.max(1,Math.min(w,h)*.008);target.beginPath();target.moveTo(w*.1,h*.86);target.bezierCurveTo(w*.14,h*.76,w*.17,h*.72,w*.22,h*.68);target.stroke();target.beginPath();target.ellipse(w*.15,h*.77,w*.035,h*.015,-.6,0,Math.PI*2);target.stroke();target.beginPath();target.ellipse(w*.2,h*.69,w*.035,h*.015,.5,0,Math.PI*2);target.stroke();}target.restore();}
     function dialogueAssetImage(preset){const src=String(preset?.asset_src||"");if(!src)return null;if(!bubblePreviewImageCache.has(src)){const image=new Image();image.onload=()=>requestRender({canvas:true,preview:true});image.onerror=()=>console.warn(`Speech Bubble dialogue asset could not be loaded: ${src}`);image.src=new URL(src,location.href).href;bubblePreviewImageCache.set(src,image);}return bubblePreviewImageCache.get(src);}
     function drawDialoguePanel(target,item,preset,w,h){const settings=dialogueSettings(preset),style=String(item.dialogue_style||settings.style||"rpg").toLowerCase(),asset=dialogueAssetImage(preset);if(asset?.complete&&asset.naturalWidth){target.drawImage(asset,0,0,w,h);return;}const outerColor=item.dialogue_outer_color||settings.outerColor,borderColor=item.stroke||item.dialogue_border_color||settings.borderColor,fillColor=item.fill||item.dialogue_fill_color||settings.fillColor,outerEdge=Math.max(0,finiteOr(item.dialogue_outer_edge,settings.outerEdge)),borderWidth=Math.max(0,finiteOr(item.dialogue_border_width,settings.borderWidth)),radius=Math.max(0,finiteOr(item.dialogue_corner_radius,settings.cornerRadius));if(style==="rpg"){fillDialogueRoundedRect(target,0,0,w,h,radius,outerColor);const edge=Math.min(outerEdge,Math.min(w,h)/4);fillDialogueRoundedRect(target,edge,edge,w-edge*2,h-edge*2,Math.max(0,radius-edge),borderColor);const inner=Math.min(edge+borderWidth,Math.min(w,h)/3);fillDialogueRoundedRect(target,inner,inner,w-inner*2,h-inner*2,Math.max(0,radius-inner),fillColor);}else{fillDialogueRoundedRect(target,0,0,w,h,radius,fillColor);strokeDialogueRoundedRect(target,0,0,w,h,radius,borderColor,borderWidth);drawDialogueDecoration(target,style,w,h);}}
+    function drawDialogueShape(item,preset){const x=Number(item.x)||0,y=Number(item.y)||0,w=Math.max(1,Number(item.w)||1),h=Math.max(1,Number(item.h)||1);ctx.save();ctx.globalAlpha=Math.max(0,Math.min(1,finiteOr(item.opacity,1)));ctx.translate(x+w/2,y+h/2);ctx.rotate((Number(item.rotation)||0)*Math.PI/180);ctx.scale(item.flip_x?-1:1,item.flip_y?-1:1);ctx.translate(-w/2,-h/2);drawDialoguePanel(ctx,item,preset,w,h);ctx.restore();}
     let bubbleMergeInfo=new Map();
+    const bubbleBodyMaskCache=new Map();
+    function bubbleBodyMaskKey(item,scale){
+      const points=Array.isArray(item.path_points)&&item.path_points.length>=3?item.path_points:null;
+      const path=points?points.map(point=>[point.x,point.y,point.in_x??null,point.in_y??null,point.out_x??null,point.out_y??null].join(",")).join(";"):String(item.shape||"");
+      return [Number(item.x)||0,Number(item.y)||0,Math.max(1,Number(item.w)||1),Math.max(1,Number(item.h)||1),Number(item.rotation)||0,item.flip_x?1:0,item.flip_y?1:0,String(scale),path].join("|");
+    }
     function bubbleMergeMode(){return generalComicEditor?.isActive()?"general":comicEditor?.isActive()?"comic":"single";}
     function isBubbleMergeParticipant(item){if(!item||item.type!=="bubble"||item.visible===false||item.merge_overlap!==true)return false;return !isDialoguePanelItem(item);}
     function bubbleLocalToDocument(item,localX,localY,w,h){
@@ -1546,13 +1553,15 @@
     }
     function updateBubbleMergeGroups(){
       bubbleMergeInfo=new Map();
-      if(!BubbleMergeCore)return;
       const participants=state.elements.filter(isBubbleMergeParticipant);
+      const participantIds=new Set(participants.map(item=>item.id));
+      for(const id of Array.from(bubbleBodyMaskCache.keys()))if(!participantIds.has(id))bubbleBodyMaskCache.delete(id);
+      if(!BubbleMergeCore)return;
       if(participants.length<2)return;
       const mode=bubbleMergeMode();let biggest=1;
       for(const item of participants){const w=Math.max(1,Number(item.w)||1),h=Math.max(1,Number(item.h)||1),angle=(Number(item.rotation)||0)*Math.PI/180;biggest=Math.max(biggest,w*Math.abs(Math.cos(angle))+h*Math.abs(Math.sin(angle)),w*Math.abs(Math.sin(angle))+h*Math.abs(Math.cos(angle)));}
-      const scale=Math.min(1,BubbleMergeCore.MAX_BODY_MASK_SIDE/biggest),masks=new Map();
-      const maskFor=item=>{if(!masks.has(item.id))masks.set(item.id,bubbleBodyMask(item,scale));return masks.get(item.id);};
+      const scale=Math.min(1,BubbleMergeCore.MAX_BODY_MASK_SIDE/biggest);
+      const maskFor=item=>{const key=bubbleBodyMaskKey(item,scale),cached=bubbleBodyMaskCache.get(item.id);if(cached&&cached.key===key)return cached.mask;const mask=bubbleBodyMask(item,scale);bubbleBodyMaskCache.set(item.id,{key,mask});return mask;};
       bubbleMergeInfo=BubbleMergeCore.computeBubbleMergeGroups(participants,{panelKey:item=>BubbleMergeCore.bubblePanelKey(item,mode),overlaps:(a,b)=>bubbleBodiesOverlap(maskFor(a),maskFor(b))});
     }
     function bubbleUnionMask(members,styleItem){
