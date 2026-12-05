@@ -221,6 +221,201 @@ async function maskCacheInvalidation(page) {
     };
   });
 }
+async function chainOfThree(page) {
+  return page.evaluate(() => {
+    const makeBubble = (options) => {
+      const bubble = defaultBubble("base-oval");
+      bubble.tail = "none";
+      bubble.comic_scope = "free";
+      bubble.general_comic_scope = "page";
+      bubble.merge_overlap = true;
+      Object.assign(bubble, options);
+      return bubble;
+    };
+    state.elements.length = 0;
+    const first = makeBubble({ x: 60, y: 60, w: 300, h: 200, fill: "#ff0000" });
+    const second = makeBubble({ x: 250, y: 100, w: 300, h: 200, fill: "#00ff00" });
+    const third = makeBubble({ x: 440, y: 140, w: 300, h: 200, fill: "#00ffff" });
+    state.elements.push(first, second, third);
+    state.backgroundVisible = false;
+    renderCanvas();
+    const probe = item => {
+      const points = sampleBubblePoints(item, item.w, item.h, 28).filter(point => Math.abs(point.y - item.h / 2) < 12);
+      const left = Math.min(...points.map(point => point.x));
+      return { x: Math.round(item.x + left - 6), y: Math.round(item.y + item.h / 2 - 14), w: 5, h: 28 };
+    };
+    const context = canvas.getContext("2d");
+    const pixel = (x, y) => Array.from(context.getImageData(x, y, 1, 1).data);
+    return {
+      groups: bubbleMergeInfo.size,
+      parentId: bubbleMergeInfo.get(third.id)?.parentId,
+      firstId: first.id,
+      firstProbe: probe(first),
+      secondProbe: probe(second),
+      thirdProbe: probe(third),
+      secondFill: pixel(400, 200),
+      thirdFill: pixel(590, 240),
+      canvasSize: [canvas.width, canvas.height],
+    };
+  });
+}
+
+async function doubleOutline(page) {
+  return page.evaluate(() => {
+    const makeBubble = (options) => {
+      const bubble = defaultBubble("base-oval");
+      bubble.tail = "none";
+      bubble.comic_scope = "free";
+      bubble.general_comic_scope = "page";
+      bubble.merge_overlap = true;
+      Object.assign(bubble, options);
+      return bubble;
+    };
+    state.elements.length = 0;
+    const parent = makeBubble({ x: 100, y: 100, w: 380, h: 245, stroke_style: "double" });
+    const child = makeBubble({ x: 300, y: 140, w: 380, h: 245, stroke_style: "double" });
+    state.elements.push(parent, child);
+    state.backgroundVisible = false;
+    renderCanvas();
+    const context = canvas.getContext("2d");
+    const edge = item => {
+      const points = sampleBubblePoints(item, item.w, item.h, 28).filter(point => Math.abs(point.y - item.h / 2) < 12);
+      return Math.round(item.x + Math.min(...points.map(point => point.x)));
+    };
+    const boundary = edge(parent);
+    const rows = [];
+    for (let offset = -6; offset <= 6; offset++) {
+      const y = Math.round(parent.y + parent.h / 2 + offset);
+      const data = context.getImageData(boundary - 15, y, 15, 1).data;
+      const kinds = [];
+      for (let index = 0; index < 15; index++) {
+        const red = data[index * 4], green = data[index * 4 + 1], blue = data[index * 4 + 2], alpha = data[index * 4 + 3];
+        if (alpha < 40) continue;
+        const kind = (red < 80 && green < 80 && blue < 80) ? "D" : (red > 200 && green > 200 && blue > 200) ? "L" : "?";
+        if (kind === "?") continue;
+        if (kinds.length && kinds[kinds.length - 1] === kind) continue;
+        kinds.push(kind);
+      }
+      rows.push(kinds.join(""));
+    }
+    const inner = context.getImageData(edge(child) - 6, Math.round(child.y + child.h / 2 - 14), 5, 28).data;
+    let innerDark = 0;
+    for (let index = 0; index < inner.length; index += 4) {
+      if (inner[index + 3] >= 200 && inner[index] < 80 && inner[index + 1] < 80 && inner[index + 2] < 80) innerDark++;
+    }
+    return { boundary, rows, innerDark, canvasSize: [canvas.width, canvas.height] };
+  });
+}
+
+async function tailsAndDots(page) {
+  return page.evaluate(() => {
+    const makeBubble = (options) => {
+      const bubble = defaultBubble("base-oval");
+      bubble.comic_scope = "free";
+      bubble.general_comic_scope = "page";
+      bubble.merge_overlap = true;
+      Object.assign(bubble, options);
+      return bubble;
+    };
+    const context = canvas.getContext("2d");
+    const pixel = (x, y) => Array.from(context.getImageData(x, y, 1, 1).data);
+    const darkIn = (x, y, w, h) => {
+      const data = context.getImageData(x, y, w, h).data;
+      let count = 0;
+      for (let index = 0; index < data.length; index += 4) {
+        if (data[index + 3] >= 200 && data[index] < 80 && data[index + 1] < 80 && data[index + 2] < 80) count++;
+      }
+      return count;
+    };
+    const greenCount = () => {
+      const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
+      let count = 0;
+      for (let index = 0; index < data.length; index += 4) {
+        if (data[index + 3] >= 200 && data[index + 1] > 180 && data[index] < 90 && data[index + 2] < 90) count++;
+      }
+      return count;
+    };
+    state.elements.length = 0;
+    const parent = makeBubble({ x: 100, y: 100, w: 380, h: 245, fill: "#ff0000" });
+    const child = makeBubble({ x: 300, y: 140, w: 380, h: 245, fill: "#00ff00", tail: "bottom-right" });
+    state.elements.push(parent, child);
+    state.backgroundVisible = false;
+    renderCanvas();
+    const tip = tailTip(child);
+    const tipX = Math.round(child.x + tip.x * child.w);
+    const tipY = Math.round(child.y + tip.y * child.h);
+    // A point on the tail axis, close to the tip but covered by the fill.
+    const axisX = Math.round(child.x + tip.x * child.w * 0.8 + (child.w / 2) * 0.2);
+    const axisY = Math.round(child.y + tip.y * child.h * 0.8 + (child.h / 2) * 0.2);
+    const tail = { axis: pixel(axisX, axisY), around: darkIn(tipX - 12, tipY - 8, 18, 14), green: greenCount() };
+    state.elements.length = 0;
+    const dotted = makeBubble({ x: 300, y: 140, w: 380, h: 245, fill: "#00ff00", tail: "bottom-right", tail_style: "dots" });
+    state.elements.push(parent, dotted);
+    renderCanvas();
+    const dots = thoughtTailCircles(dotted, dotted.w, dotted.h)
+      .map(circle => pixel(Math.round(dotted.x + circle.x), Math.round(dotted.y + circle.y)));
+    return { tail, dots, green: greenCount(), canvasSize: [canvas.width, canvas.height] };
+  });
+}
+
+async function opacityDensity(page) {
+  return page.evaluate(() => {
+    const makeBubble = (options) => {
+      const bubble = defaultBubble("base-oval");
+      bubble.tail = "none";
+      bubble.comic_scope = "free";
+      bubble.general_comic_scope = "page";
+      bubble.merge_overlap = true;
+      Object.assign(bubble, options);
+      return bubble;
+    };
+    state.elements.length = 0;
+    const parent = makeBubble({ x: 100, y: 100, w: 380, h: 245, opacity: 0.5 });
+    const child = makeBubble({ x: 300, y: 140, w: 380, h: 245 });
+    state.elements.push(parent, child);
+    state.backgroundVisible = false;
+    renderCanvas();
+    const context = canvas.getContext("2d");
+    const parentMask = bubbleBodyMask(parent, 1);
+    const childMask = bubbleBodyMask(child, 1);
+    const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
+    const alphaAt = (x, y) => imageData.data[(y * canvas.width + x) * 4 + 3];
+    const maskAt = (mask, x, y) => {
+      const column = Math.floor(x - mask.left), row = Math.floor(y - mask.top);
+      if (column < 0 || row < 0 || column >= mask.width || row >= mask.height) return 0;
+      return mask.data[row * mask.width + column];
+    };
+    const mode = values => {
+      const counts = new Map();
+      values.forEach(value => counts.set(value, (counts.get(value) || 0) + 1));
+      let best = null, bestCount = 0;
+      counts.forEach((count, value) => { if (count > bestCount) { best = value; bestCount = count; } });
+      return best;
+    };
+    const parentOnly = [], childOnly = [], overlap = [];
+    for (let row = 0; row < parentMask.height; row++) {
+      for (let column = 0; column < parentMask.width; column++) {
+        if (!parentMask.data[row * parentMask.width + column]) continue;
+        const x = Math.round(parentMask.left + column), y = Math.round(parentMask.top + row);
+        (maskAt(childMask, x, y) ? overlap : parentOnly).push(alphaAt(x, y));
+      }
+    }
+    for (let row = 0; row < childMask.height; row++) {
+      for (let column = 0; column < childMask.width; column++) {
+        if (!childMask.data[row * childMask.width + column]) continue;
+        const x = Math.round(childMask.left + column), y = Math.round(childMask.top + row);
+        if (!maskAt(parentMask, x, y)) childOnly.push(alphaAt(x, y));
+      }
+    }
+    return {
+      parentOnly: mode(parentOnly),
+      childOnly: mode(childOnly),
+      overlap: mode(overlap),
+      canvasSize: [canvas.width, canvas.height],
+    };
+  });
+}
+
 async function dialogueBubbleRenders(page) {
   return page.evaluate(() => {
     state.elements.length = 0;
@@ -308,6 +503,36 @@ async function dialogueBubbleRenders(page) {
     await page.waitForFunction(() => activeWorkspace === "single");
     const dialogue = await dialogueBubbleRenders(page);
     assert.equal(dialogue.groups, 0, "a dialogue bubble is not a merge participant");
+
+    const chain = await chainOfThree(page);
+    assert.equal(chain.groups, 3, "three flagged overlapping bubbles form one group of three");
+    assert.equal(chain.parentId, chain.firstId, "the lowest member of the stack is the group parent");
+    assert.equal(await darkPixels(page, chain.secondProbe), 0, "the chain has no inner frame at the first junction");
+    assert.equal(await darkPixels(page, chain.thirdProbe), 0, "the chain has no inner frame at the second junction");
+    assert.ok(await darkPixels(page, chain.firstProbe) > 0, "the merged chain keeps its outer contour");
+    assert.deepEqual(chain.secondFill, [255, 0, 0, 255], "the second member of the chain takes the parent fill");
+    assert.deepEqual(chain.thirdFill, [255, 0, 0, 255], "the third member of the chain takes the parent fill");
+
+    const doubleStyle = await doubleOutline(page);
+    assert.ok(doubleStyle.rows.length > 0, "the double outline is measured on the canvas");
+    doubleStyle.rows.forEach(row => {
+      assert.equal(row, "DLD", "the union outline keeps the dark / light / dark bands outside the union");
+    });
+    assert.equal(doubleStyle.innerDark, 0, "the double outline leaves no inner frame");
+
+    const tails = await tailsAndDots(page);
+    assert.deepEqual(tails.tail.axis, [255, 0, 0, 255], "the tail of the child takes the parent fill");
+    assert.ok(tails.tail.around > 0, "the union outline wraps around the tail tip");
+    assert.equal(tails.tail.green, 0, "the fill colour of the child is never drawn");
+    assert.deepEqual(tails.dots, [[255, 0, 0, 255], [255, 0, 0, 255]], "the thought dots take the parent fill");
+    assert.equal(tails.green, 0, "the fill colour of the child is never drawn next to the thought dots");
+
+    const opacity = await opacityDensity(page);
+    assert.ok(
+      Math.abs(opacity.parentOnly - opacity.childOnly) <= 1,
+      "the merged figure is equally dense in the parent-only and the child-only zone"
+    );
+    assert.ok(opacity.overlap > opacity.parentOnly, "the overlap zone of the merged figure is denser");
 
     assert.deepEqual(pageErrors, []);
     console.log("bubble_merge_browser_smoke: OK");

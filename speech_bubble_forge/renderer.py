@@ -549,10 +549,13 @@ def _expanded_mask(mask, amount):
     return expanded
 
 
-def _composite_color_mask(layer, mask, color):
+def _composite_color_mask(layer, mask, color, opacity=1.0):
     rgba = tuple(color) if isinstance(color, (tuple, list)) and len(color) == 4 else _rgba(color, "#111111")
     image = Image.new("RGBA", layer.size, rgba)
-    image.putalpha(mask.point(lambda value: int(value * rgba[3] / 255)) if rgba[3] < 255 else mask)
+    alpha = mask.point(lambda value: int(value * rgba[3] / 255)) if rgba[3] < 255 else mask
+    if opacity < 1:
+        alpha = alpha.point(lambda value: int(value * opacity))
+    image.putalpha(alpha)
     layer.alpha_composite(image)
 
 
@@ -896,7 +899,15 @@ def _bubble_shape_masks(layer_size, element, scale):
     return ImageChops.lighter(mask, body_mask), body_mask
 
 
-def _paint_bubble_shadow(layer, mask, element, scale):
+def _scale_layer_alpha(image, opacity):
+    """Scale the alpha channel of a painted layer, like the Canvas globalAlpha."""
+    if opacity >= 1:
+        return image
+    image.putalpha(image.getchannel("A").point(lambda value: int(value * opacity)))
+    return image
+
+
+def _paint_bubble_shadow(layer, mask, element, scale, opacity=1.0):
     if not bool(element.get("shadow_enabled")):
         return
     shadow_x = int(float(element.get("shadow_x", 0)) * scale)
@@ -910,35 +921,38 @@ def _paint_bubble_shadow(layer, mask, element, scale):
         shadow.putalpha(shadow_alpha)
     else:
         shadow.putalpha(shadow_mask)
+    _scale_layer_alpha(shadow, opacity)
     _paste_clipped(layer, shadow, shadow_x, shadow_y)
 
 
-def _paint_bubble_outline(layer, mask, element, scale):
+def _paint_bubble_outline(layer, mask, element, scale, opacity=1.0):
     stroke_width = max(0, int(float(element.get("stroke_width", 4)) * scale))
     if stroke_width <= 0:
         return
     stroke = _rgba(element.get("stroke"), "#111111")
     fill = _rgba(element.get("fill"), "#ffffff")
     if str(element.get("stroke_style") or "solid") == "double":
-        _composite_color_mask(layer, _expanded_mask(mask, stroke_width * 2.35), stroke)
-        _composite_color_mask(layer, _expanded_mask(mask, stroke_width * 1.45), fill)
-        _composite_color_mask(layer, _expanded_mask(mask, stroke_width * 0.65), stroke)
+        _composite_color_mask(layer, _expanded_mask(mask, stroke_width * 2.35), stroke, opacity)
+        _composite_color_mask(layer, _expanded_mask(mask, stroke_width * 1.45), fill, opacity)
+        _composite_color_mask(layer, _expanded_mask(mask, stroke_width * 0.65), stroke, opacity)
     else:
-        _composite_color_mask(layer, _expanded_mask(mask, stroke_width), stroke)
+        _composite_color_mask(layer, _expanded_mask(mask, stroke_width), stroke, opacity)
 
 
-def _paint_bubble_fill(layer, mask, element):
+def _paint_bubble_fill(layer, mask, element, opacity=1.0):
     fill = _rgba(element.get("fill"), "#ffffff")
     body = Image.new("RGBA", layer.size, fill)
     if fill[3] < 255:
         body_alpha = mask.point(lambda value: int(value * fill[3] / 255))
-        body.putalpha(body_alpha)
     else:
-        body.putalpha(mask)
+        body_alpha = mask
+    if opacity < 1:
+        body_alpha = body_alpha.point(lambda value: int(value * opacity))
+    body.putalpha(body_alpha)
     layer.alpha_composite(body)
 
 
-def _paint_bubble_decoration(layer, element, scale):
+def _paint_bubble_decoration(layer, element, scale, opacity=1.0):
     decoration_style = element.get("decoration_style")
     stroke_width = max(0, int(float(element.get("stroke_width", 4)) * scale))
     if stroke_width <= 0:
@@ -964,6 +978,7 @@ def _paint_bubble_decoration(layer, element, scale):
                 py = 1.0 - py
             points.append((x + px * w, y + py * h))
         decoration_draw.line(points, fill=stroke, width=max(1, int(stroke_width * 1.5)), joint="curve")
+        _scale_layer_alpha(decoration, opacity)
         layer.alpha_composite(decoration)
     elif decoration_style == "radiant":
         decoration = Image.new("RGBA", layer.size, (0, 0, 0, 0))
@@ -991,6 +1006,7 @@ def _paint_bubble_decoration(layer, element, scale):
                 fill=ray_color,
                 width=max(1, int(stroke_width * (0.09 + wave_a * 0.18))),
             )
+        _scale_layer_alpha(decoration, opacity)
         layer.alpha_composite(decoration)
 
 
@@ -1167,6 +1183,10 @@ def _rotated_bubble_mask(layer_size, element, scale):
 def _draw_bubble_group_member(layer, element, group, scale):
     parent = group["parent"]
     rotation = float(element.get("rotation", 0) or 0)
+    # The parent opacity is applied while painting, like the Canvas globalAlpha:
+    # scaling the finished member layer would tint the whole union area and make
+    # the body of a non-parent member denser than the body of the parent.
+    opacity = max(0.0, min(1.0, float(parent.get("opacity", 1))))
     mask = _rotated_bubble_mask(layer.size, element, scale)
     if group["is_first"]:
         union = mask
@@ -1174,12 +1194,12 @@ def _draw_bubble_group_member(layer, element, group, scale):
             if member is element:
                 continue
             union = ImageChops.lighter(union, _rotated_bubble_mask(layer.size, member, scale))
-        _paint_bubble_shadow(layer, union, parent, scale)
-        _paint_bubble_outline(layer, union, parent, scale)
-    _paint_bubble_fill(layer, mask, parent)
+        _paint_bubble_shadow(layer, union, parent, scale, opacity)
+        _paint_bubble_outline(layer, union, parent, scale, opacity)
+    _paint_bubble_fill(layer, mask, parent, opacity)
     if rotation % 360:
         decoration = Image.new("RGBA", layer.size, (0, 0, 0, 0))
-        _paint_bubble_decoration(decoration, element, scale)
+        _paint_bubble_decoration(decoration, element, scale, opacity)
         center = (
             (float(element.get("x", 0)) + float(element.get("w", 1)) / 2) * scale,
             (float(element.get("y", 0)) + float(element.get("h", 1)) / 2) * scale,
@@ -1188,8 +1208,7 @@ def _draw_bubble_group_member(layer, element, group, scale):
             decoration.rotate(-rotation, resample=Image.Resampling.BICUBIC, center=center, expand=False)
         )
     else:
-        _paint_bubble_decoration(layer, element, scale)
-    _apply_element_opacity(layer, parent)
+        _paint_bubble_decoration(layer, element, scale, opacity)
 
 
 def _draw_bubble(layer, element, scale):
