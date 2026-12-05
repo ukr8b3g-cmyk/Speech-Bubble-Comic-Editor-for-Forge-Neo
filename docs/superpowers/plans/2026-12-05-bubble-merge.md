@@ -632,7 +632,7 @@ python tools/validate_repo.py
 $env:NODE_PATH = Join-Path $env:TEMP 'sbe-browser\node_modules'; python tools/validate_repo.py --browser
 ```
 
-Expected: все команды с кодом 0. Первый `validate_repo.py` печатает `"browser_skipped": 2`; второй — `"browser_passed": 2`, `"browser_skipped": 0`. Второй прогоняет и существующий `project_editor_browser_smoke.cjs`, и HTML-разбирающие `*_test.cjs` — новый тег `<script src>` не должен их сломать.
+Expected: все команды с кодом 0. Без `--browser` смоуки попадают в `browser_skipped`; с `--browser` — `"browser_passed": 6`, `"browser_skipped": 0` (в репозитории шесть `tests/*browser_smoke.cjs`; прежние числа 2 устарели). Второй прогоняет и существующий `project_editor_browser_smoke.cjs`, и HTML-разбирающие `*_test.cjs` — новый тег `<script src>` не должен их сломать.
 
 - [ ] **Step 9: Коммит**
 
@@ -659,6 +659,13 @@ git commit -m "Render overlapping flagged bubbles as one outline"
   - `_masks_overlap(first, second) -> bool`
   - `_bubble_merge_mode(layout) -> str`, `_bubble_panel_key(element, mode) -> str`, `_is_merge_participant(element) -> bool`, `_bubble_merge_groups(elements, scale, mode) -> {id(element): {"parent", "is_first", "members"}}`
   - `_rotated_bubble_mask(layer_size, element, scale)`, `_draw_bubble_group_member(layer, element, group, scale)`
+
+**Решения человека по итогам ревью Task 4 (2026-12-05):**
+
+1. `_bubble_body_mask_small` для повёрнутого элемента: код Step 3 рисовал неповёрнутое тело в повёрнутую рамку, и тело обрезалось (756 px вместо ≈6400 px у 40×400 при повороте 90°). Тело растеризуется в собственных координатах, поворачивается там и переносится в координаты документа; неповёрнутая ветка и `_masks_overlap` — код плана без изменений. Ревью подтвердило, что правка минимальна и соответствует спеке («поворот и отражение элемента применяются к маске») и Canvas.
+2. Бюджет 256 px для маски тела тратится в координатах документа, а не в пикселях устройства: при экспорте с `supersample = 2` маска плана покрывала 128×83 px документа против 256×166 px в Canvas, и у порога 0.002 редактор и экспорт могли решить по-разному. Границы и отношение считаются в координатах документа; пиксели устройства получаются умножением на `supersample`.
+3. Тесты `tests/test_bubble_merge_renderer.py` дополняются проверкой внешнего контура и тени объединённой фигуры: полоса сразу за внешней границей объединения содержит обводку родителя, а при `shadow_enabled` у родителя — тень. Без неё удаление обводки объединения оставляло все тесты зелёными.
+4. Хелпер `_dark_pixels` не использует `Image.getdata()` (удалён в Pillow 14, давал 11 предупреждений): чтение пикселей идёт через `tobytes()`; утверждения тестов не меняются.
 
 - [ ] **Step 1: Написать падающий тест**
 
@@ -1288,7 +1295,7 @@ Expected: PASS — `8 passed`.
 
 Run: `$env:NODE_PATH = Join-Path $env:TEMP 'sbe-browser\node_modules'; python tools/validate_repo.py --browser`
 
-Expected: код выхода 0; в сводке `"browser_passed": 2`, `"browser_skipped": 0` (смоуки `project_editor_browser_smoke.cjs` и `bubble_merge_browser_smoke.cjs`).
+Expected: код выхода 0; в сводке `"browser_passed": 6`, `"browser_skipped": 0` (все шесть `tests/*browser_smoke.cjs`; прежнее число 2 устарело).
 
 - [ ] **Step 8: Коммит**
 
