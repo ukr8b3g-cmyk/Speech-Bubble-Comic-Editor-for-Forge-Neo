@@ -2500,8 +2500,9 @@ function drawBasicSymbol(item,kind){const x=Number(item.x)||0,y=Number(item.y)||
       if(generalComicEditor?.isActive()){
         generalComicEditor.drawUnderlay(ctx,{overlay:comicOverlayExport,phase:"base"});
         generalComicEditor.drawUnderlay(ctx,{overlay:comicOverlayExport,phase:"images"});
-        state.elements.forEach(drawElement);
+        state.elements.filter(item=>item.general_comic_scope==="panel").forEach(drawElement);
         generalComicEditor.drawUnderlay(ctx,{overlay:comicOverlayExport,phase:"borders"});
+        state.elements.filter(item=>item.general_comic_scope!=="panel").forEach(drawElement);
       }else if(comicEditor?.isActive()){
         comicEditor.drawUnderlay(ctx,{overlay:comicOverlayExport,phase:"base"});
         state.elements.filter(item=>item.comic_scope==="panel"&&item.comic_stack==="below_image").forEach(drawElement);
