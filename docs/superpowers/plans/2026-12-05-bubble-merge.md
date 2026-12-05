@@ -16,7 +16,7 @@
 - Родитель группы — первый в `state.elements` член. От него берутся `stroke`, `stroke_width`, `stroke_style`, `fill`, `shadow_enabled`, `shadow_color`, `shadow_x`, `shadow_y`, `shadow_blur`, `opacity`.
 - Dialogue-панели не участвуют: в JS `shape === "dialogue"` или `isDialoguePreset(PRESET_BY_ID.get(item.preset_id))`; в Python `shape == "dialogue"` или непустой `dialogue_style`.
 - Legacy-страница `web/speech-bubble-editor.html` не меняется.
-- Отступы — 4 пробела в JS и Python, UTF-8 без BOM, LF.
+- Отступы: 4 пробела в `web/project/editor-shell.js` и в Python (`speech_bubble_forge/renderer.py`, `tests/*.py`); новые файлы `web/project/*.js` и `tests/*.cjs` — 2 пробела, как у соседних модулей (`general-comic-core.js`, `project-schema.js`) и существующих тестов. UTF-8 без BOM, LF.
 - Коммиты — точечными путями, без `git add -A`, без пуша. Разрешение получено 2026-12-05: коммитить после каждой задачи, первым — сам план.
 - Спека: `docs/superpowers/specs/2026-12-05-bubble-merge-design.md`.
 - Режим для ключа панели: в JS `generalComicEditor.isActive()` → `"general"`, `comicEditor.isActive()` → `"comic"`, иначе `"single"`. В Python то же самое из `layout["active_workspace"]`: `"comic_layout"` → `"general"`, `"comic"` → `"comic"`, иначе `"single"`. Проверено: `active_workspace` и `merge_overlap` доходят до `renderer.parse_layout` через `api._validate_layout` без потерь.
