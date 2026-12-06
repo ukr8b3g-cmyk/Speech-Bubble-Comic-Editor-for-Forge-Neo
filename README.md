@@ -1,6 +1,6 @@
 # Speech Bubble Comic Editor for Forge Neo
 
-Version: **1.2.0** · [Releases](https://github.com/ukr8b3g-cmyk/Speech-Bubble-Comic-Editor-for-Forge-Neo/releases) · [変更履歴 / Changelog](CHANGELOG.md)
+Version: **1.3.0** · [Releases](https://github.com/ukr8b3g-cmyk/Speech-Bubble-Comic-Editor-for-Forge-Neo/releases) · [変更履歴 / Changelog](CHANGELOG.md)
 
 Forge Neoで生成した画像や手元の画像を、一枚絵・4コマ漫画・自由なコマ割りのコミックへ編集・仕上げするローカル漫画エディターです。
 
@@ -11,6 +11,12 @@ Forge Neo上では **Comic Panel Editor** と表示されます。吹き出し�
 v1.1.0の追加機能: [Manga Finish（漫画仕上げ）の操作・仕様・検証](docs/manga-finish.md)。既存の白黒変換に6プリセットのCPU漫画仕上げを追加します。
 
 初めて使う場合は「インストール」「起動」「保存と書き出し」から読み進めてください。個別の編集操作は各機能の節、英語の導入・保存手順は [English](#english) にまとめています。
+
+## v1.3.0 の更新内容（2026-12-06）
+
+同じコマ内、または同じページ上で重なる吹き出しを選び、それぞれのプロパティで［重なる吹き出しを結合］をオンにすると、外周がひとつにつながります。一番下の吹き出しの色・線・不透明度を使います。半透明でも重なり部分だけ濃くならず、その見た目でPNGを書き出せます。コミックではページ上の要素がコマ枠より手前に表示され、重なった場所では手前のレイヤーをクリックで選べます。
+
+[インストール用ZIPと変更内容](https://github.com/ukr8b3g-cmyk/Speech-Bubble-Comic-Editor-for-Forge-Neo/releases/tag/v1.3.0)
 
 ## v1.2.0 の更新内容（2026-11-27）
 
@@ -415,9 +421,15 @@ SFX／Stamp のユーザー素材は `config/speech-bubble-forge/user-presets/`�
 
 ## English
 
-**Speech Bubble Comic Editor for Forge Neo 1.2.0** is a local post-production comic editor for Forge-generated and imported artwork. The Forge UI shows the short name **Comic Panel Editor**.
+**Speech Bubble Comic Editor for Forge Neo 1.3.0** is a local post-production comic editor for Forge-generated and imported artwork. The Forge UI shows the short name **Comic Panel Editor**.
 
 It provides three independent workspaces—Single Image, 4-Panel Manga, and Comic—plus Page Images, layers, speech bubbles, text and vertical writing, SFX, stamps, frames, emphasis lines, procedural backgrounds, comic conversion, AI background removal, local project persistence, and PNG/JPEG/WebP export.
+
+### Update v1.3.0 (2026-12-06)
+
+Enable **Merge with overlapping bubbles** in the properties of each participating bubble on the same panel or page. The group shares one outline and takes the style and opacity of its lowest bubble. The overlap keeps the same opacity as the rest of the group in the editor and PNG export. In Comic Layout, page elements appear above panel borders and clicks select the front layer.
+
+[Installable ZIP and release notes](https://github.com/ukr8b3g-cmyk/Speech-Bubble-Comic-Editor-for-Forge-Neo/releases/tag/v1.3.0)
 
 ### Update v1.2.0 (2026-11-27)
 

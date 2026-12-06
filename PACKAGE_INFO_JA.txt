@@ -1,13 +1,13 @@
 Speech Bubble Comic Editor for Forge Neo
-Version: 1.2.0 (2026-11-27)
+Version: 1.3.0 (2026-12-06)
 
-背景削除にInSPyReNetを追加し、標準の方式にしました。
-同じ画面からisnet-animeも選択できます。各モデルの初回取得時に容量を表示して確認します。
-取得済みのモデルは次回以降も利用できます。
+重なる吹き出しを結合できます。半透明でも重なりの濃さを揃え、PNGに反映します。
+コミックではページ上の要素をコマ枠より前に表示し、手前のレイヤーをクリックで選べます。
+背景削除では、未導入のONNX RuntimeをローカルのForge画面から確認してセットアップできます。
 
 操作・仕様: README.md / docs/manga-finish.md
-変更内容: CHANGELOG.md / docs/RELEASE_v1.2.0.md
+変更内容: CHANGELOG.md / docs/RELEASE_v1.3.0.md
 検証: .github/workflows/validate.yml / docs/VALIDATION.md
 ZIP内のRELEASE_BUILD.jsonにソースコミットとファイル別SHA-256を記録します。
 作品・設定・素材IDと旧Releaseは保持します。追加必須ランタイム依存はありません。
-稼働中Forgeの画面操作・GPU推論は隔離検証とは別の確認です。
+Forge Neoの実エディターでレイヤー選択とPNG書き出しを確認しています。

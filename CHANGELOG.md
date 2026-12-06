@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.0] - 2026-12-06
+
+- Merge flagged overlapping bubbles on the same panel or page, with one outer outline and uniform opacity.
+- Use the same bubble overlap rules in the editor and Pillow export.
+- Draw page-scoped elements above panel borders in Comic Layout and select the front layer on click.
+- Clear the stale preview on background removal model switch while preserving edited masks and offer confirmed setup of missing ONNX Runtime from the local Forge UI.
+- Incorporate the work in #3 and #4 from @Blezigen.
+
 ## [1.2.0] - 2026-11-27
 
 - Use InSPyReNet by default or select the existing isnet-anime model in the Background Removal dialog.
