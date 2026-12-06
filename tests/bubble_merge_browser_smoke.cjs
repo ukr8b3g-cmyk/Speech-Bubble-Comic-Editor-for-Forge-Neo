@@ -430,8 +430,11 @@ async function testExportParity(page, port) {
           const target=surface.getContext("2d");target.drawImage(bitmap,0,0);
           return points.map(([x,y])=>Array.from(target.getImageData(x,y,1,1).data));
         },{path:exported.overlay_download_url||exported.download_url,points:sample.points});
+        // Canvas export reuses browser pixels. Pillow and Chromium round the
+        // RGB channels differently when compositing a half-transparent colour.
+        const tolerance=mode==="pillow_layout_v1"?[2,2,2,1]:[0,0,0,0];
         for(let index=0;index<pixels.length;index++){
-          assert.ok(pixels[index].every((value,channel)=>Math.abs(value-sample.canvas[index][channel])<=1),
+          assert.ok(pixels[index].every((value,channel)=>Math.abs(value-sample.canvas[index][channel])<=tolerance[channel]),
             mode+": "+JSON.stringify({points:sample.points,actual:pixels,canvas:sample.canvas}));
         }
       }finally{
