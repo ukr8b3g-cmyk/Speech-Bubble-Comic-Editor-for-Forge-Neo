@@ -371,3 +371,22 @@ def test_half_opacity_group_keeps_an_intervening_layer_at_its_depth():
     assert overlay.getpixel((60,80)) == (0,0,255,255)
     assert overlay.getpixel((105,80)) == (127,0,128,255)
     assert overlay.getpixel((105,45)) == (255,0,0,127)
+
+
+def test_enabling_large_bubble_in_another_panel_keeps_a_thin_merge():
+    square = [{"x": x, "y": y} for x, y in [(0, 0), (1, 0), (1, 1), (0, 1)]]
+    left = _bubble(31, 30, True, w=100, h=100, path_points=square, fill="#ff0000",
+                   general_comic_scope="panel", general_comic_panel_id="panel-a")
+    right = _bubble(130, 30, True, w=100, h=100, path_points=square, fill="#0000ff",
+                    general_comic_scope="panel", general_comic_panel_id="panel-a")
+    large = _bubble(300, 30, False, w=1200, h=300, path_points=square,
+                    general_comic_scope="panel", general_comic_panel_id="panel-b")
+    elements = [left, right, large]
+
+    def right_fill():
+        overlay = _render(elements, "comic_layout")
+        return overlay.getpixel((180, 80))
+
+    assert right_fill() == (255, 0, 0, 255)
+    large["merge_overlap"] = True
+    assert right_fill() == (255, 0, 0, 255)

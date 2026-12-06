@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.3.1] - 2026-12-06
+
+- Keep closely overlapping bubbles merged when enabling merge for a large bubble in another panel. The editor and Pillow export use a separate sampling grid for each merge scope.
+
 ## [1.3.0] - 2026-12-06
 
 - Merge flagged overlapping bubbles on the same panel or page, with one outer outline and uniform opacity.

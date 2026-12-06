@@ -597,6 +597,24 @@ async function dialogueBubbleRenders(page) {
     assert.equal(opacity.overlap,128);
     await testExportParity(page,port);
     await testGeneralComicHit(page);
+    const panelGrid = await page.evaluate(() => {
+      const panels = generalComicEditor.elementTargetOptions().filter(target => target.panelId);
+      const path_points = [{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:0,y:1}];
+      const bubble = (x,w,merge_overlap,index) => Object.assign(defaultBubble("base-oval"),{
+        x,y:30,w,h:100,path_points,tail:"none",merge_overlap,
+        general_comic_scope:"panel",general_comic_panel_id:panels[index].panelId
+      });
+      const first=bubble(31,100,true,0), second=bubble(130,100,true,0), large=bubble(320,1200,false,1);
+      state.elements=[first,second,large];
+      setSelection([]);
+      renderCanvas();
+      const before=bubbleMergeInfo.has(first.id)&&bubbleMergeInfo.has(second.id);
+      large.merge_overlap=true;
+      renderCanvas();
+      const after=bubbleMergeInfo.has(first.id)&&bubbleMergeInfo.has(second.id);
+      return {before,after};
+    });
+    assert.deepEqual(panelGrid,{before:true,after:true},"a thin overlap survives enabling a large bubble in another panel");
 
     assert.deepEqual(pageErrors, []);
     console.log("bubble_merge_browser_smoke: OK");

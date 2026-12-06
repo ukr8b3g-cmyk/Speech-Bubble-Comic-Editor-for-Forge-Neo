@@ -1535,7 +1535,8 @@
       if(!BubbleMergeCore)return;
       if(participants.length<2)return;
       const mode=bubbleMergeMode();
-      let biggest=1;
+      const panelKey=item=>BubbleMergeCore.bubblePanelKey(item,mode);
+      const largestByPanel=new Map();
       for(const item of participants){
         const key=bubbleBodyMaskKey(item);
         let entry=bubbleBodyMaskCache.get(item.id);
@@ -1543,15 +1544,17 @@
           entry={key,geometry:BubbleMergeCore.bodyGeometry(item)};
           bubbleBodyMaskCache.set(item.id,entry);
         }
-        biggest=Math.max(biggest,entry.geometry.span+4);
+        const panel=panelKey(item);
+        largestByPanel.set(panel,Math.max(largestByPanel.get(panel)??1,entry.geometry.span+4));
       }
-      const scale=Math.min(1,BubbleMergeCore.MAX_BODY_MASK_SIDE/biggest);
+      // Only bubbles that can belong to the same merge share a sampling grid.
       const maskFor=item=>{
         const entry=bubbleBodyMaskCache.get(item.id);
+        const scale=Math.min(1,BubbleMergeCore.MAX_BODY_MASK_SIDE/largestByPanel.get(panelKey(item)));
         if(entry.scale!==scale){entry.mask=BubbleMergeCore.bodyMask(entry.geometry,scale);entry.scale=scale;}
         return entry.mask;
       };
-      bubbleMergeInfo=BubbleMergeCore.computeBubbleMergeGroups(participants,{panelKey:item=>BubbleMergeCore.bubblePanelKey(item,mode),overlaps:(a,b)=>BubbleMergeCore.bodiesOverlap(maskFor(a),maskFor(b))});
+      bubbleMergeInfo=BubbleMergeCore.computeBubbleMergeGroups(participants,{panelKey,overlaps:(a,b)=>BubbleMergeCore.bodiesOverlap(maskFor(a),maskFor(b))});
     }
     function bubbleUnionMask(members,styleItem){
       const strokeWidth=Math.max(0,Number(styleItem.stroke_width)||0),strokeStyle=styleItem.stroke_style==="double"?"double":"solid",shadowReach=styleItem.shadow_enabled?Math.max(0,Number(styleItem.shadow_blur)||0)*2+Math.max(Math.abs(Number(styleItem.shadow_x)||0),Math.abs(Number(styleItem.shadow_y)||0)):0,outlineReach=strokeStyle==="double"?strokeWidth*2.5:strokeWidth,padding=Math.ceil(outlineReach+shadowReach)+3;
@@ -3365,7 +3368,7 @@ function drawBasicSymbol(item,kind){const x=Number(item.x)||0,y=Number(item.y)||
     function localizeStaticText(root=document){const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);for(let node=walker.nextNode();node;node=walker.nextNode()){const parent=node.parentElement;if(!parent||parent.closest(".palette,.layers,.font-list"))continue;const raw=node.nodeValue,trimmed=raw.trim();if(!trimmed)continue;const translated=localizedPairValue(trimmed,FORGE_UI_TRANSLATIONS);if(translated!==trimmed)node.nodeValue=raw.replace(trimmed,translated);}}
     function applyAccessibleTooltips(){document.querySelectorAll("[title],[aria-label]").forEach(node=>{for(const attribute of ["title","aria-label"]){const value=node.getAttribute(attribute);if(value){const translated=localizedPairValue(localizedPairValue(value,FORGE_TITLE_TRANSLATIONS),FORGE_UI_TRANSLATIONS);if(translated!==value)node.setAttribute(attribute,translated);}}});document.querySelectorAll("button,[role='button']").forEach(node=>{const label=String(node.getAttribute("aria-label")||node.textContent||"").replace(/\s+/g," ").trim();if(!node.title&&label)node.title=label;if(!node.getAttribute("aria-label")&&label)node.setAttribute("aria-label",label);});document.querySelectorAll("input:not([type='hidden']),select,textarea").forEach(node=>{const label=node.closest("label"),labelText=label?[...label.childNodes].filter(child=>child.nodeType===Node.TEXT_NODE).map(child=>child.textContent.trim()).filter(Boolean).join(" "):"";const hint=labelText||node.placeholder||node.name||node.id;if(!node.title&&hint)node.title=hint;if(!node.getAttribute("aria-label")&&hint)node.setAttribute("aria-label",hint);});}
     function applyForgeProjectLanguage(){
-      document.querySelector("header > strong").textContent="Comic Panel Editor 1.3.0";
+      document.querySelector("header > strong").textContent="Comic Panel Editor 1.3.1";
       const labels={
         undo:uiText("元に戻す","Undo"),redo:uiText("やり直す","Redo"),fit:uiText("全体表示","Fit"),
         discardChanges:uiText("変更を破棄","Discard Changes"),saveLayout:uiText("レイアウト保存","Save Layout"),
@@ -3629,7 +3632,7 @@ function drawBasicSymbol(item,kind){const x=Number(item.x)||0,y=Number(item.y)||
             if(ready)updateActionState();
           },
           getProjectTitle:()=>forgeProjectTitle,
-          setProjectTitle:title=>{forgeProjectTitle=String(title||"Untitled Comic Project");document.title=`${forgeProjectTitle} — Comic Panel Editor 1.3.0`;},
+          setProjectTitle:title=>{forgeProjectTitle=String(title||"Untitled Comic Project");document.title=`${forgeProjectTitle} — Comic Panel Editor 1.3.1`;},
           markSaved:markForgeProjectSaved,
           onChanged:callback=>window.addEventListener("speech-bubble:document-changed",callback),
         },

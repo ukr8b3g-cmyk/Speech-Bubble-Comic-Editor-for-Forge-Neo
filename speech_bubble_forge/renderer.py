@@ -1142,11 +1142,15 @@ def _bubble_merge_groups(elements, mode):
     if len(participants) < 2:
         return {}
     geometries = {id(element): _bubble_body_geometry(element) for element in participants}
-    biggest = max(span + 4 for _, span in geometries.values())
-    ratio = min(1.0, MAX_BODY_MASK_SIDE / max(1.0, biggest))
+    panel_keys = {id(element): _bubble_panel_key(element, mode) for element in participants}
+    largest_by_panel = {}
+    for element_id, (_, span) in geometries.items():
+        panel = panel_keys[element_id]
+        largest_by_panel[panel] = max(largest_by_panel.get(panel, 1.0), span + 4)
+    # Match the Canvas sampling grid for each set of bubbles that can merge.
     masks = {
-        id(element): _bubble_body_mask(geometries[id(element)], ratio)
-        for element in participants
+        element_id: _bubble_body_mask(geometry, min(1.0, MAX_BODY_MASK_SIDE / largest_by_panel[panel_keys[element_id]]))
+        for element_id, geometry in geometries.items()
     }
     parent = {id(element): id(element) for element in participants}
     position = {id(element): index for index, element in enumerate(participants)}
@@ -1159,7 +1163,7 @@ def _bubble_merge_groups(elements, mode):
 
     for index, first in enumerate(participants):
         for second in participants[index + 1:]:
-            if _bubble_panel_key(first, mode) != _bubble_panel_key(second, mode):
+            if panel_keys[id(first)] != panel_keys[id(second)]:
                 continue
             if not _masks_overlap(masks[id(first)], masks[id(second)]):
                 continue
