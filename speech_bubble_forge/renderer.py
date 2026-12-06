@@ -13,7 +13,7 @@ from functools import lru_cache
 from pathlib import Path, PurePosixPath
 
 import numpy as np
-from PIL import Image, ImageColor, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageColor, ImageDraw, ImageFilter, ImageFont
 
 from speech_bubble_forge.asset_catalog import (
     _BASIC_SYMBOL_KINDS,
@@ -549,10 +549,13 @@ def _expanded_mask(mask, amount):
     return expanded
 
 
-def _composite_color_mask(layer, mask, color):
+def _composite_color_mask(layer, mask, color, opacity=1.0):
     rgba = tuple(color) if isinstance(color, (tuple, list)) and len(color) == 4 else _rgba(color, "#111111")
     image = Image.new("RGBA", layer.size, rgba)
-    image.putalpha(mask.point(lambda value: int(value * rgba[3] / 255)) if rgba[3] < 255 else mask)
+    alpha = mask.point(lambda value: int(value * rgba[3] / 255)) if rgba[3] < 255 else mask
+    if opacity < 1:
+        alpha = alpha.point(lambda value: int(value * opacity))
+    image.putalpha(alpha)
     layer.alpha_composite(image)
 
 
@@ -791,29 +794,11 @@ def _draw_dialogue_bubble(layer, element, scale):
             draw.ellipse((int(center_x - radius_x), int(center_y - radius_y), int(center_x + radius_x), int(center_y + radius_y)), outline=accent, width=line_width)
 
 
-def _draw_bubble(layer, element, scale):
-    x = float(element.get("x", 0)) * scale
-    y = float(element.get("y", 0)) * scale
-    w = max(1.0, float(element.get("w", 1)) * scale)
-    h = max(1.0, float(element.get("h", 1)) * scale)
-    if str(element.get("shape") or "") == "dialogue" or element.get("dialogue_style"):
-        _draw_dialogue_bubble(layer, element, scale)
-        return
-    mask = Image.new("L", layer.size, 0)
-    draw = ImageDraw.Draw(mask)
-    fill = _rgba(element.get("fill"), "#ffffff")
-    stroke = _rgba(element.get("stroke"), "#111111")
-    stroke_width = max(0, int(float(element.get("stroke_width", 4)) * scale))
-    tail_style = str(element.get("tail_style") or "pointed")
-    stroke_style = str(element.get("stroke_style") or "solid")
-    if stroke_style not in ("solid", "double"):
-        stroke_style = "solid"
-    tail_point_sets = _all_tail_point_sets(element, scale)
-    dot_circles = _thought_tail_circles(element, scale) if tail_style == "dots" else []
-    for tail_points in tail_point_sets:
-        draw.polygon(tail_points, fill=255)
-    for cx, cy, radius in dot_circles:
-        draw.ellipse((cx - radius, cy - radius, cx + radius, cy + radius), fill=255)
+MERGE_MIN_OVERLAP_RATIO = 0.002
+MAX_BODY_MASK_SIDE = 256
+
+
+def _draw_bubble_body(draw, element, scale, x, y, w, h):
     box = (x, y, x + w, y + h)
     shape = str(element.get("shape") or "oval")
     path_points = element.get("path_points")
@@ -821,8 +806,8 @@ def _draw_bubble(layer, element, scale):
         path_points = _fixed_thought_cloud_path_points()
     elif (not isinstance(path_points, list) or len(path_points) < 3) and shape in ("cloud", "double_cloud"):
         path_points = _cloud_path_points(shape == "double_cloud")
-    sampled = []
     if isinstance(path_points, list) and len(path_points) >= 3:
+        sampled = []
         for index, current in enumerate(path_points):
             following = path_points[(index + 1) % len(path_points)]
             p0 = (float(current.get("x", 0)), float(current.get("y", 0)))
@@ -841,8 +826,7 @@ def _draw_bubble(layer, element, scale):
                 sampled.append((x + px * w, y + py * h))
         draw.polygon(sampled, fill=255)
     elif shape == "rounded_rect":
-        radius = int(min(w, h) * 0.18)
-        draw.rounded_rectangle(box, radius=radius, fill=255)
+        draw.rounded_rectangle(box, radius=int(min(w, h) * 0.18), fill=255)
     elif shape == "cloud":
         draw.rounded_rectangle(box, radius=int(min(w, h) * 0.35), fill=255)
         for cx, cy, rx, ry in (
@@ -866,39 +850,89 @@ def _draw_bubble(layer, element, scale):
     else:
         draw.ellipse(box, fill=255)
 
+
+def _bubble_shape_masks(layer_size, element, scale):
+    x = float(element.get("x", 0)) * scale
+    y = float(element.get("y", 0)) * scale
+    w = max(1.0, float(element.get("w", 1)) * scale)
+    h = max(1.0, float(element.get("h", 1)) * scale)
+    tail_style = str(element.get("tail_style") or "pointed")
+    mask = Image.new("L", layer_size, 0)
+    draw = ImageDraw.Draw(mask)
+    for tail_points in _all_tail_point_sets(element, scale):
+        draw.polygon(tail_points, fill=255)
+    if tail_style == "dots":
+        for cx, cy, radius in _thought_tail_circles(element, scale):
+            draw.ellipse((cx - radius, cy - radius, cx + radius, cy + radius), fill=255)
+    body_mask = Image.new("L", layer_size, 0)
+    _draw_bubble_body(ImageDraw.Draw(body_mask), element, scale, x, y, w, h)
+    return ImageChops.lighter(mask, body_mask), body_mask
+
+
+def _scale_layer_alpha(image, opacity):
+    """Scale the alpha channel of a painted layer, like the Canvas globalAlpha."""
+    if opacity >= 1:
+        return image
+    image.putalpha(image.getchannel("A").point(lambda value: int(value * opacity)))
+    return image
+
+
+def _paint_bubble_shadow(layer, mask, element, scale, opacity=1.0):
+    if not bool(element.get("shadow_enabled")):
+        return
     shadow_x = int(float(element.get("shadow_x", 0)) * scale)
     shadow_y = int(float(element.get("shadow_y", 0)) * scale)
     shadow_blur = max(0, int(float(element.get("shadow_blur", 0)) * scale))
-    shadow_enabled = bool(element.get("shadow_enabled"))
-    if shadow_enabled:
-        shadow_mask = mask.filter(ImageFilter.GaussianBlur(shadow_blur)) if shadow_blur else mask
-        shadow_color = _rgba(element.get("shadow_color"), "#000000")
-        shadow = Image.new("RGBA", layer.size, shadow_color)
-        if shadow_color[3] < 255:
-            shadow_alpha = shadow_mask.point(lambda value: int(value * shadow_color[3] / 255))
-            shadow.putalpha(shadow_alpha)
-        else:
-            shadow.putalpha(shadow_mask)
-        _paste_clipped(layer, shadow, shadow_x, shadow_y)
+    shadow_mask = mask.filter(ImageFilter.GaussianBlur(shadow_blur)) if shadow_blur else mask
+    shadow_color = _rgba(element.get("shadow_color"), "#000000")
+    shadow = Image.new("RGBA", layer.size, shadow_color)
+    if shadow_color[3] < 255:
+        shadow_alpha = shadow_mask.point(lambda value: int(value * shadow_color[3] / 255))
+        shadow.putalpha(shadow_alpha)
+    else:
+        shadow.putalpha(shadow_mask)
+    _scale_layer_alpha(shadow, opacity)
+    _paste_clipped(layer, shadow, shadow_x, shadow_y)
 
-    if stroke_width > 0:
-        if stroke_style == "double":
-            _composite_color_mask(layer, _expanded_mask(mask, stroke_width * 2.35), stroke)
-            _composite_color_mask(layer, _expanded_mask(mask, stroke_width * 1.45), fill)
-            _composite_color_mask(layer, _expanded_mask(mask, stroke_width * 0.65), stroke)
-        else:
-            _composite_color_mask(layer, _expanded_mask(mask, stroke_width), stroke)
 
+def _paint_bubble_outline(layer, mask, element, scale, opacity=1.0):
+    stroke_width = max(0, int(float(element.get("stroke_width", 4)) * scale))
+    if stroke_width <= 0:
+        return
+    stroke = _rgba(element.get("stroke"), "#111111")
+    fill = _rgba(element.get("fill"), "#ffffff")
+    if str(element.get("stroke_style") or "solid") == "double":
+        _composite_color_mask(layer, _expanded_mask(mask, stroke_width * 2.35), stroke, opacity)
+        _composite_color_mask(layer, _expanded_mask(mask, stroke_width * 1.45), fill, opacity)
+        _composite_color_mask(layer, _expanded_mask(mask, stroke_width * 0.65), stroke, opacity)
+    else:
+        _composite_color_mask(layer, _expanded_mask(mask, stroke_width), stroke, opacity)
+
+
+def _paint_bubble_fill(layer, mask, element, opacity=1.0):
+    fill = _rgba(element.get("fill"), "#ffffff")
     body = Image.new("RGBA", layer.size, fill)
     if fill[3] < 255:
         body_alpha = mask.point(lambda value: int(value * fill[3] / 255))
-        body.putalpha(body_alpha)
     else:
-        body.putalpha(mask)
+        body_alpha = mask
+    if opacity < 1:
+        body_alpha = body_alpha.point(lambda value: int(value * opacity))
+    body.putalpha(body_alpha)
     layer.alpha_composite(body)
 
+
+def _paint_bubble_decoration(layer, element, scale, opacity=1.0):
     decoration_style = element.get("decoration_style")
-    if decoration_style == "overlap" and stroke_width > 0:
+    stroke_width = max(0, int(float(element.get("stroke_width", 4)) * scale))
+    if stroke_width <= 0:
+        return
+    x = float(element.get("x", 0)) * scale
+    y = float(element.get("y", 0)) * scale
+    w = max(1.0, float(element.get("w", 1)) * scale)
+    h = max(1.0, float(element.get("h", 1)) * scale)
+    stroke = _rgba(element.get("stroke"), "#111111")
+    if decoration_style == "overlap":
         decoration = Image.new("RGBA", layer.size, (0, 0, 0, 0))
         decoration_draw = ImageDraw.Draw(decoration)
         controls = ((0.60, 0.19), (0.47, 0.34), (0.47, 0.68), (0.57, 0.84))
@@ -914,8 +948,9 @@ def _draw_bubble(layer, element, scale):
                 py = 1.0 - py
             points.append((x + px * w, y + py * h))
         decoration_draw.line(points, fill=stroke, width=max(1, int(stroke_width * 1.5)), joint="curve")
+        _scale_layer_alpha(decoration, opacity)
         layer.alpha_composite(decoration)
-    elif decoration_style == "radiant" and stroke_width > 0:
+    elif decoration_style == "radiant":
         decoration = Image.new("RGBA", layer.size, (0, 0, 0, 0))
         decoration_draw = ImageDraw.Draw(decoration)
         ray_count = 192
@@ -941,7 +976,286 @@ def _draw_bubble(layer, element, scale):
                 fill=ray_color,
                 width=max(1, int(stroke_width * (0.09 + wave_a * 0.18))),
             )
+        _scale_layer_alpha(decoration, opacity)
         layer.alpha_composite(decoration)
+
+
+def _bubble_merge_mode(layout):
+    workspace = str(layout.get("active_workspace") or "")
+    if workspace == "comic_layout":
+        return "general"
+    if workspace == "comic":
+        return "comic"
+    return "single"
+
+
+def _bubble_panel_key(element, mode):
+    if mode == "general":
+        if element.get("general_comic_scope") != "panel":
+            return "g:page"
+        return f"g:{element.get('general_comic_panel_id') or ''}"
+    if mode == "comic":
+        if element.get("comic_scope") != "panel":
+            return "c:page"
+        stack = "below" if element.get("comic_stack") == "below_image" else "above"
+        return f"c:{element.get('comic_panel_id') or ''}:{stack}"
+    return "single"
+
+
+def _is_merge_participant(element):
+    return (
+        element.get("type") in ("bubble", "shape")
+        and element.get("visible") is not False
+        and element.get("merge_overlap") is True
+        and str(element.get("shape") or "") != "dialogue"
+        and not element.get("dialogue_style")
+    )
+
+
+def _bubble_body_polygons(element, w, h):
+    # Match BubbleMergeCore.bodyPolygons, independent of Pillow's rasterisation.
+    path = element.get("path_points")
+    if isinstance(path, list) and len(path) >= 3:
+        points = []
+
+        def sample(a, d, axis, t, u):
+            start, end = float(a[axis]), float(d[axis])
+            out, into = a.get(f"out_{axis}"), d.get(f"in_{axis}")
+            return u*u*u*start + 3*u*u*t*(start if out is None else float(out)) + \
+                3*u*t*t*(end if into is None else float(into)) + t*t*t*end
+
+        for index, a in enumerate(path):
+            d = path[(index + 1) % len(path)]
+            for step in range(16):
+                t = step / 16
+                points.append((w * sample(a, d, "x", t, 1-t), h * sample(a, d, "y", t, 1-t)))
+        return [points]
+
+    def arc(cx, cy, rx, ry, start, turn, count):
+        angles = [(start + turn * i / count) * math.pi * 2 for i in range(count)]
+        return [(cx + rx * math.cos(angle), cy + ry * math.sin(angle)) for angle in angles]
+
+    def rounded(fraction):
+        radius = min(w, h) * fraction
+        corners = [(w-radius, radius), (w-radius, h-radius), (radius, h-radius), (radius, radius)]
+        points = []
+        for i, (x, y) in enumerate(corners):
+            for step in range(17):
+                angle = (i - 1 + step / 16) * math.pi / 2
+                points.append((x + radius * math.cos(angle), y + radius * math.sin(angle)))
+        return points
+
+    shape = element.get("shape")
+    if shape == "rounded_rect":
+        return [rounded(.18)]
+    if shape in ("cloud", "double_cloud"):
+        return [rounded(.3), *[
+            arc(w*x, h*y, w*rx, h*ry, 0, 1, 96)
+            for x, y, rx, ry in ((.2,.45,.24,.3), (.43,.3,.28,.35), (.7,.35,.28,.36))
+        ]]
+    if shape == "spike":
+        angles = [(i / 48 - .25) * math.pi * 2 for i in range(48)]
+        return [[(w * (.5 + r * math.cos(angle)), h * (.5 + r * math.sin(angle)))
+                 for i, angle in enumerate(angles) for r in [(.46 if i % 2 else .56)]]]
+    return [arc(w/2, h/2, w/2, h/2, 0, 1, 96)]
+
+
+def _bubble_body_geometry(element):
+    x, y = float(element.get("x", 0)), float(element.get("y", 0))
+    w, h = (max(1.0, float(element.get(key, 1))) for key in ("w", "h"))
+    angle = float(element.get("rotation", 0) or 0) * math.pi / 180
+    cos, sin = math.cos(angle), math.sin(angle)
+    flip_x = -1 if element.get("flip_x") else 1
+    flip_y = -1 if element.get("flip_y") else 1
+
+    def transform(px, py):
+        dx, dy = (px - w/2) * flip_x, (py - h/2) * flip_y
+        return x + w/2 + dx*cos - dy*sin, y + h/2 + dx*sin + dy*cos
+
+    polygons = [[transform(*point) for point in path] for path in _bubble_body_polygons(element, w, h)]
+    polygons = [path for path in polygons if all(math.isfinite(x) and math.isfinite(y) for x, y in path)]
+    if not polygons:
+        return [], 0
+    xs, ys = zip(*(point for path in polygons for point in path))
+    return polygons, max(max(xs)-min(xs), max(ys)-min(ys))
+
+
+def _bubble_body_mask(geometry, ratio):
+    paths, _span = geometry
+    if not ratio or not paths:
+        return 0, 0, [], 0
+
+    def snap(n):
+        grid = n * ratio
+        return math.floor(grid * 4096 + .5) / 4096 if abs(grid) < 2**53 else grid
+
+    polygons = [[(snap(x), snap(y)) for x, y in path] for path in paths]
+    edges = [(a, b) for path in polygons for a, b in zip(path, path[1:] + path[:1]) if a[1] != b[1]]
+    ys = [point[1] for path in polygons for point in path]
+    top, bottom = math.ceil(min(ys) - .5), math.ceil(max(ys) - .5)
+    if max(abs(top), abs(bottom)) >= 2**53:
+        return 0, 0, [], 0
+    rows, area = [], 0
+    for row in range(top, bottom):
+        y = row + .5
+        crossings = []
+        for (ax, ay), (bx, by) in edges:
+            if not min(ay, by) <= y < max(ay, by):
+                continue
+            x = ax + (bx-ax) * (y-ay) / (by-ay)
+            cell = math.ceil(math.floor(x * 4096 + .5) / 4096 - .5)
+            crossings.append((cell, 1 if by > ay else -1))
+        spans, start, winding = [], 0, 0
+        for end, direction in sorted(crossings, key=lambda crossing: crossing[0]):
+            if winding and end > start:
+                spans.append((start, end))
+                area += end - start
+            start = end
+            winding += direction
+        rows.append(spans)
+    return top, bottom, rows, area
+
+
+def _masks_overlap(first, second):
+    first_top, first_bottom, first_rows, first_area = first
+    second_top, second_bottom, second_rows, second_area = second
+    smaller = min(first_area, second_area)
+    if not smaller:
+        return False
+    common = 0
+    for row in range(max(first_top, second_top), min(first_bottom, second_bottom)):
+        a, b = first_rows[row - first_top], second_rows[row - second_top]
+        i = j = 0
+        while i < len(a) and j < len(b):
+            common += max(0, min(a[i][1], b[j][1]) - max(a[i][0], b[j][0]))
+            if a[i][1] < b[j][1]:
+                i += 1
+            else:
+                j += 1
+        if common / smaller >= MERGE_MIN_OVERLAP_RATIO:
+            return True
+    return False
+
+
+def _bubble_merge_groups(elements, mode):
+    participants = [element for element in elements if _is_merge_participant(element)]
+    if len(participants) < 2:
+        return {}
+    geometries = {id(element): _bubble_body_geometry(element) for element in participants}
+    biggest = max(span + 4 for _, span in geometries.values())
+    ratio = min(1.0, MAX_BODY_MASK_SIDE / max(1.0, biggest))
+    masks = {
+        id(element): _bubble_body_mask(geometries[id(element)], ratio)
+        for element in participants
+    }
+    parent = {id(element): id(element) for element in participants}
+    position = {id(element): index for index, element in enumerate(participants)}
+
+    def find(key):
+        while parent[key] != key:
+            parent[key] = parent[parent[key]]
+            key = parent[key]
+        return key
+
+    for index, first in enumerate(participants):
+        for second in participants[index + 1:]:
+            if _bubble_panel_key(first, mode) != _bubble_panel_key(second, mode):
+                continue
+            if not _masks_overlap(masks[id(first)], masks[id(second)]):
+                continue
+            root_a, root_b = find(id(first)), find(id(second))
+            if root_a == root_b:
+                continue
+            if position[root_a] < position[root_b]:
+                parent[root_b] = root_a
+            else:
+                parent[root_a] = root_b
+    members = {}
+    for element in participants:
+        members.setdefault(find(id(element)), []).append(element)
+    groups = {}
+    stack = {id(element): index for index, element in enumerate(elements)}
+    for group in members.values():
+        if len(group) < 2:
+            continue
+        head = group[0]
+        member_ids = {id(element) for element in group}
+        between = elements[stack[id(head)]+1:stack[id(group[-1])]]
+        interleaved = any(element.get("visible") is not False and id(element) not in member_ids for element in between)
+        pieces = {}
+        for element in group:
+            groups[id(element)] = {
+                "parent": head, "is_first": element is head, "members": group,
+                "interleaved": interleaved, "pieces": pieces,
+            }
+    return groups
+
+
+def _rotated_bubble_mask(layer_size, element, scale):
+    mask, _body_mask = _bubble_shape_masks(layer_size, element, scale)
+    rotation = float(element.get("rotation", 0) or 0)
+    if not rotation % 360:
+        return mask
+    center = (
+        (float(element.get("x", 0)) + float(element.get("w", 1)) / 2) * scale,
+        (float(element.get("y", 0)) + float(element.get("h", 1)) / 2) * scale,
+    )
+    return mask.rotate(-rotation, resample=Image.Resampling.BICUBIC, center=center, expand=False)
+
+
+def _draw_bubble_group_member(layer, element, group, scale):
+    parent = group["parent"]
+    rotation = float(element.get("rotation", 0) or 0)
+    opacity = max(0.0, min(1.0, float(parent.get("opacity", 1))))
+    if group["is_first"]:
+        union = _rotated_bubble_mask(layer.size, element, scale)
+        child_masks = []
+        for member in group["members"][1:]:
+            mask = _rotated_bubble_mask(layer.size, member, scale)
+            union = ImageChops.lighter(union, mask)
+            if group["interleaved"]:
+                child_masks.append((member, mask))
+        _paint_bubble_shadow(layer, union, parent, scale)
+        _paint_bubble_outline(layer, union, parent, scale)
+        _paint_bubble_fill(layer, union, parent)
+        _scale_layer_alpha(layer, opacity)
+        # As in Canvas, partition only for groups with intervening layers.
+        alpha = layer.getchannel("A")
+        for member, mask in reversed(child_masks):
+            ownership = mask.point(lambda value: 255 if value >= 128 else 0)
+            piece = layer.copy()
+            piece.putalpha(ImageChops.multiply(alpha,ownership))
+            alpha = ImageChops.multiply(alpha,ImageChops.invert(ownership))
+            group["pieces"][id(member)] = piece
+        if child_masks:
+            layer.putalpha(alpha)
+    else:
+        piece = group["pieces"].pop(id(element),None)
+        if piece is not None:
+            layer.alpha_composite(piece)
+    if rotation % 360:
+        decoration = Image.new("RGBA", layer.size, (0, 0, 0, 0))
+        _paint_bubble_decoration(decoration, element, scale, opacity)
+        center = (
+            (float(element.get("x", 0)) + float(element.get("w", 1)) / 2) * scale,
+            (float(element.get("y", 0)) + float(element.get("h", 1)) / 2) * scale,
+        )
+        layer.alpha_composite(
+            decoration.rotate(-rotation, resample=Image.Resampling.BICUBIC, center=center, expand=False)
+        )
+    else:
+        _paint_bubble_decoration(layer, element, scale, opacity)
+
+
+def _draw_bubble(layer, element, scale):
+    if str(element.get("shape") or "") == "dialogue" or element.get("dialogue_style"):
+        _draw_dialogue_bubble(layer, element, scale)
+        return
+    mask, _body_mask = _bubble_shape_masks(layer.size, element, scale)
+    _paint_bubble_shadow(layer, mask, element, scale)
+    _paint_bubble_outline(layer, mask, element, scale)
+    _paint_bubble_fill(layer, mask, element)
+    _paint_bubble_decoration(layer, element, scale)
 
 
 def _apply_element_opacity(layer, element):
@@ -2291,6 +2605,9 @@ def _render_layer(width, height, layout, font_path, supersample):
         for element in raw_elements
         if element.get("type") == "frame" and element.get("pin_to_top", True)
     ]
+    # The merge masks are measured in document pixels, like the Canvas does, so the
+    # 256 px body mask budget does not shrink with the render supersample.
+    merge_groups = _bubble_merge_groups(raw_elements, _bubble_merge_mode(layout))
     for element in [*normal_elements, *pinned_frames]:
         if element.get("visible") is False:
             continue
@@ -2299,11 +2616,16 @@ def _render_layer(width, height, layout, font_path, supersample):
         elif element.get("type") == "emphasis_lines":
             _draw_emphasis_lines(layer, element, scale)
         elif element.get("type") in ("bubble", "shape"):
+            bubble_layer = Image.new("RGBA", layer.size, (0, 0, 0, 0))
+            group = merge_groups.get(id(element))
+            if group is not None:
+                _draw_bubble_group_member(bubble_layer, element, group, scale)
+                layer.alpha_composite(bubble_layer)
+                continue
+            _draw_bubble(bubble_layer, element, scale)
+            _apply_element_opacity(bubble_layer, element)
             rotation = float(element.get("rotation", 0) or 0)
             if rotation % 360:
-                bubble_layer = Image.new("RGBA", layer.size, (0, 0, 0, 0))
-                _draw_bubble(bubble_layer, element, scale)
-                _apply_element_opacity(bubble_layer, element)
                 center = (
                     (float(element.get("x", 0)) + float(element.get("w", 1)) / 2) * scale,
                     (float(element.get("y", 0)) + float(element.get("h", 1)) / 2) * scale,
@@ -2314,12 +2636,7 @@ def _render_layer(width, height, layout, font_path, supersample):
                     center=center,
                     expand=False,
                 )
-                layer.alpha_composite(bubble_layer)
-            else:
-                bubble_layer = Image.new("RGBA", layer.size, (0, 0, 0, 0))
-                _draw_bubble(bubble_layer, element, scale)
-                _apply_element_opacity(bubble_layer, element)
-                layer.alpha_composite(bubble_layer)
+            layer.alpha_composite(bubble_layer)
         elif element.get("type") == "text":
             _draw_text_layer(layer, element, font_path, scale)
         elif element.get("type") in ("sfx", "sfx_stamp"):

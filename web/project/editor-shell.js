@@ -4,6 +4,7 @@
     if(isPaletteWindow)document.documentElement.dataset.paletteWindow="1";
     const uiEnglish=()=>document.documentElement.lang==="en";
     const uiText=(ja,en)=>uiEnglish()?en:ja;
+    const BubbleMergeCore = globalThis.SpeechBubbleBubbleMergeCore || null;
     const PROJECT_STORAGE_PREFIX = "speech-bubble/project-editor/";
     const requestedProjectId = params.get("projectId") || "";
     const jsonKey = params.get("jsonKey") || (params.get("host") === "forge-project" ? `${PROJECT_STORAGE_PREFIX}${requestedProjectId}` : `speech_bubble:standalone:${Date.now()}`);
@@ -1121,6 +1122,7 @@
     function fixedPathPreset(preset){return Boolean(preset?.fixed_path||preset?.allow_morph===false);}
     function isFixedPathItem(item){return fixedPathPreset(PRESET_BY_ID.get(item?.preset_id));}
     function isDialoguePreset(preset){return Boolean(preset?.shape==="dialogue"||preset?.render_mode||preset?.dialogue_style);}
+    function isDialoguePanelItem(item){return item?.shape==="dialogue"||isDialoguePreset(PRESET_BY_ID.get(item?.preset_id));}
     function dialogueNumber(values,keys,fallback){for(const key of keys){if(values&&values[key]!==undefined&&Number.isFinite(Number(values[key])))return Number(values[key]);}return fallback;}
     function dialogueString(values,keys,fallback){for(const key of keys){if(values&&values[key]!==undefined&&String(values[key]).trim())return String(values[key]);}return fallback;}
     function dialogueSettings(preset={}){
@@ -1157,7 +1159,7 @@
         tuning=SHAPE_TUNING[preset.path],
         settings=defaultShapeSettings(tuning),
         fixed=fixedPathPreset(preset),
-        item={id:id(),type:"bubble",preset_id:preset.id,shape:preset.shape,x:560,y:120,w:preset.w,h:preset.h,rotation:0,opacity:1,tail:preset.tail||"none",extra_tails:[...(preset.extra_tails||[])],tail_style:preset.tail_style||"pointed",stroke_style:preset.stroke_style||"solid",decoration_style:preset.decoration_style||"none",...settings,jagged_intensity:settings.shape_intensity,jagged_seed:settings.shape_seed,fill:"#ffffff",stroke:"#111111",stroke_width:preset.stroke_width??5,shadow_enabled:preset.defaults?.shadow_enabled===true,shadow_color:"#000000",shadow_x:6,shadow_y:6,shadow_blur:4,lock_aspect_ratio:fixed||preset.lock_aspect_ratio===true,path_source:"preset",user_modified_path:false,visible:true};
+        item={id:id(),type:"bubble",preset_id:preset.id,shape:preset.shape,x:560,y:120,w:preset.w,h:preset.h,rotation:0,opacity:1,tail:preset.tail||"none",extra_tails:[...(preset.extra_tails||[])],tail_style:preset.tail_style||"pointed",stroke_style:preset.stroke_style||"solid",decoration_style:preset.decoration_style||"none",...settings,jagged_intensity:settings.shape_intensity,jagged_seed:settings.shape_seed,fill:"#ffffff",stroke:"#111111",stroke_width:preset.stroke_width??5,shadow_enabled:preset.defaults?.shadow_enabled===true,shadow_color:"#000000",shadow_x:6,shadow_y:6,shadow_blur:4,lock_aspect_ratio:fixed||preset.lock_aspect_ratio===true,path_source:"preset",user_modified_path:false,merge_overlap:false,visible:true};
       if(isDialoguePreset(preset)){item.w=finiteOr(preset.w,900);item.h=finiteOr(preset.h,220);applyDialoguePresetDefaults(item,preset,true);return item;}
       item.path_points=presetPath(preset.path,shapeOptions(item,tuning));
       return item;
@@ -1255,6 +1257,7 @@
         else if(item.type==="sfx"||item.type==="sfx_stamp"){item.type="sfx";const savedUserAssetId=String(item.user_asset_id||"").replace(/^user:/,"")||(String(item.asset_id||"").startsWith("user:")?String(item.asset_id).slice(5):""),catalogPreset=savedUserAssetId?null:SFX_BY_ID.get(item.asset_id),preset=catalogPreset||(!savedUserAssetId?SFX_PRESETS[0]:{id:item.asset_id||`user:${savedUserAssetId}`,label:item.asset_label||"User Preset",format:item.asset_format||"PNG RGBA",src:item.asset_src||`${forgeApiBase}/user-assets/asset/${savedUserAssetId}`,mask:false,w:Math.max(1,finiteOr(item.w,360)),h:Math.max(1,finiteOr(item.h,360)),userPreset:true,userAssetId:savedUserAssetId,userPresetId:item.user_preset_id||""}),mask=!!preset.mask,presetOutline=Number.isFinite(Number(preset.outlineWidth))?Number(preset.outlineWidth):(mask?3:0);item.asset_id=item.asset_id||preset.id;item.asset_label=item.asset_label||preset.label;item.asset_format=item.asset_format||preset.format;item.asset_src=savedUserAssetId?(userSfxSource(savedUserAssetId)||item.asset_src||preset.src):(item.asset_src||preset.src);item.asset_width=Math.max(1,finiteOr(item.asset_width,preset.w||item.w||360));item.asset_height=Math.max(1,finiteOr(item.asset_height,preset.h||item.h||360));item.user_preset_id=item.user_preset_id||preset.userPresetId||"";item.user_asset_id=savedUserAssetId||preset.userAssetId||"";item.mask_mode=savedUserAssetId?(item.mask_mode??false):(item.mask_mode??mask);item.user_fill_initialized=savedUserAssetId?(item.user_fill_initialized===true||item.mask_mode===true):true;item.fill=savedUserAssetId&&!item.user_fill_initialized?"#ffffff":(item.fill||sfxPresetFill(preset));item.stroke=item.stroke||preset.stroke||"#111111";item.stroke_width=Math.max(0,finiteOr(item.stroke_width,presetOutline));item.opacity=Math.max(0,Math.min(1,finiteOr(item.opacity,1)));item.glow_enabled=!!item.glow_enabled;item.glow_color=item.glow_color||"#ffffff";item.glow_opacity=Math.max(0,Math.min(1,finiteOr(item.glow_opacity,.75)));item.glow_blur=Math.max(0,finiteOr(item.glow_blur,16));item.glow_spread=Math.max(0,finiteOr(item.glow_spread,0));if(!Number.isFinite(Number(item.w)))item.w=preset.w;if(!Number.isFinite(Number(item.h)))item.h=preset.h;normalizeBasicSymbolSettings(item);}
         else if(item.type==="bubble"||item.type==="shape") {
           item.type="bubble";
+          item.merge_overlap=item.merge_overlap===true;
           item.path_points=normalizedLayoutPathPoints(item.path_points);
           if(!item.preset_id)item.preset_id=LEGACY_PRESET[item.shape]||"base-oval";
           item.preset_id=REMOVED_PRESET_ALIAS[item.preset_id]||item.preset_id;
@@ -1509,13 +1512,141 @@
     function dialogueAssetImage(preset){const src=String(preset?.asset_src||"");if(!src)return null;if(!bubblePreviewImageCache.has(src)){const image=new Image();image.onload=()=>requestRender({canvas:true,preview:true});image.onerror=()=>console.warn(`Speech Bubble dialogue asset could not be loaded: ${src}`);image.src=new URL(src,location.href).href;bubblePreviewImageCache.set(src,image);}return bubblePreviewImageCache.get(src);}
     function drawDialoguePanel(target,item,preset,w,h){const settings=dialogueSettings(preset),style=String(item.dialogue_style||settings.style||"rpg").toLowerCase(),asset=dialogueAssetImage(preset);if(asset?.complete&&asset.naturalWidth){target.drawImage(asset,0,0,w,h);return;}const outerColor=item.dialogue_outer_color||settings.outerColor,borderColor=item.stroke||item.dialogue_border_color||settings.borderColor,fillColor=item.fill||item.dialogue_fill_color||settings.fillColor,outerEdge=Math.max(0,finiteOr(item.dialogue_outer_edge,settings.outerEdge)),borderWidth=Math.max(0,finiteOr(item.dialogue_border_width,settings.borderWidth)),radius=Math.max(0,finiteOr(item.dialogue_corner_radius,settings.cornerRadius));if(style==="rpg"){fillDialogueRoundedRect(target,0,0,w,h,radius,outerColor);const edge=Math.min(outerEdge,Math.min(w,h)/4);fillDialogueRoundedRect(target,edge,edge,w-edge*2,h-edge*2,Math.max(0,radius-edge),borderColor);const inner=Math.min(edge+borderWidth,Math.min(w,h)/3);fillDialogueRoundedRect(target,inner,inner,w-inner*2,h-inner*2,Math.max(0,radius-inner),fillColor);}else{fillDialogueRoundedRect(target,0,0,w,h,radius,fillColor);strokeDialogueRoundedRect(target,0,0,w,h,radius,borderColor,borderWidth);drawDialogueDecoration(target,style,w,h);}}
     function drawDialogueShape(item,preset){const x=Number(item.x)||0,y=Number(item.y)||0,w=Math.max(1,Number(item.w)||1),h=Math.max(1,Number(item.h)||1);ctx.save();ctx.globalAlpha=Math.max(0,Math.min(1,finiteOr(item.opacity,1)));ctx.translate(x+w/2,y+h/2);ctx.rotate((Number(item.rotation)||0)*Math.PI/180);ctx.scale(item.flip_x?-1:1,item.flip_y?-1:1);ctx.translate(-w/2,-h/2);drawDialoguePanel(ctx,item,preset,w,h);ctx.restore();}
+    let bubbleMergeInfo=new Map();
+    const mergedBubbleParts=new Map();
+    const bubbleBodyMaskCache=new Map();
+    function bubbleBodyMaskKey(item){
+      const points=Array.isArray(item.path_points)&&item.path_points.length>=3?item.path_points:null;
+      const path=points?points.map(point=>[point.x,point.y,point.in_x??null,point.in_y??null,point.out_x??null,point.out_y??null].join(",")).join(";"):String(item.shape||"");
+      return [Number(item.x)||0,Number(item.y)||0,Math.max(1,Number(item.w)||1),Math.max(1,Number(item.h)||1),Number(item.rotation)||0,item.flip_x?1:0,item.flip_y?1:0,path].join("|");
+    }
+    function bubbleMergeMode(){return generalComicEditor?.isActive()?"general":comicEditor?.isActive()?"comic":"single";}
+    function isBubbleMergeParticipant(item){if(!item||item.type!=="bubble"||item.visible===false||item.merge_overlap!==true)return false;return !item.dialogue_style&&!isDialoguePanelItem(item);}
+    function bubbleLocalToDocument(item,localX,localY,w,h){
+      const angle=(Number(item.rotation)||0)*Math.PI/180,cos=Math.cos(angle),sin=Math.sin(angle),px=(localX-w/2)*(item.flip_x?-1:1),py=(localY-h/2)*(item.flip_y?-1:1);
+      return {x:(Number(item.x)||0)+w/2+px*cos-py*sin,y:(Number(item.y)||0)+h/2+px*sin+py*cos};
+    }
+    function updateBubbleMergeGroups(){
+      bubbleMergeInfo=new Map();
+      mergedBubbleParts.clear();
+      const participants=state.elements.filter(isBubbleMergeParticipant);
+      const participantIds=new Set(participants.map(item=>item.id));
+      for(const id of Array.from(bubbleBodyMaskCache.keys()))if(!participantIds.has(id))bubbleBodyMaskCache.delete(id);
+      if(!BubbleMergeCore)return;
+      if(participants.length<2)return;
+      const mode=bubbleMergeMode();
+      let biggest=1;
+      for(const item of participants){
+        const key=bubbleBodyMaskKey(item);
+        let entry=bubbleBodyMaskCache.get(item.id);
+        if(entry?.key!==key){
+          entry={key,geometry:BubbleMergeCore.bodyGeometry(item)};
+          bubbleBodyMaskCache.set(item.id,entry);
+        }
+        biggest=Math.max(biggest,entry.geometry.span+4);
+      }
+      const scale=Math.min(1,BubbleMergeCore.MAX_BODY_MASK_SIDE/biggest);
+      const maskFor=item=>{
+        const entry=bubbleBodyMaskCache.get(item.id);
+        if(entry.scale!==scale){entry.mask=BubbleMergeCore.bodyMask(entry.geometry,scale);entry.scale=scale;}
+        return entry.mask;
+      };
+      bubbleMergeInfo=BubbleMergeCore.computeBubbleMergeGroups(participants,{panelKey:item=>BubbleMergeCore.bubblePanelKey(item,mode),overlaps:(a,b)=>BubbleMergeCore.bodiesOverlap(maskFor(a),maskFor(b))});
+    }
+    function bubbleUnionMask(members,styleItem){
+      const strokeWidth=Math.max(0,Number(styleItem.stroke_width)||0),strokeStyle=styleItem.stroke_style==="double"?"double":"solid",shadowReach=styleItem.shadow_enabled?Math.max(0,Number(styleItem.shadow_blur)||0)*2+Math.max(Math.abs(Number(styleItem.shadow_x)||0),Math.abs(Number(styleItem.shadow_y)||0)):0,outlineReach=strokeStyle==="double"?strokeWidth*2.5:strokeWidth,padding=Math.ceil(outlineReach+shadowReach)+3;
+      const shapes=members.map(member=>{const w=Math.max(1,Number(member.w)||1),h=Math.max(1,Number(member.h)||1),tails=allTailGeometries(member,w,h),dots=member.tail_style==="dots"?thoughtTailCircles(member,w,h):[],local=[...sampleBubblePoints(member,w,h,28).map(point=>[point.x,point.y]),...tails.flat()];
+        const points=local.map(([lx,ly])=>bubbleLocalToDocument(member,lx,ly,w,h));
+        for(const circle of dots){const center=bubbleLocalToDocument(member,circle.x,circle.y,w,h);points.push({x:center.x-circle.r,y:center.y-circle.r},{x:center.x+circle.r,y:center.y+circle.r});}
+        return {member,w,h,tails,dots,points};});
+      let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+      for(const shape of shapes)for(const point of shape.points){minX=Math.min(minX,point.x);maxX=Math.max(maxX,point.x);minY=Math.min(minY,point.y);maxY=Math.max(maxY,point.y);}
+      const width=Math.max(1,Math.ceil(maxX-minX+padding*2)),height=Math.max(1,Math.ceil(maxY-minY+padding*2)),mask=document.createElement("canvas");mask.width=width;mask.height=height;const target=mask.getContext("2d");
+      const offsetX=minX-padding,offsetY=minY-padding;
+      for(const shape of shapes)paintUnionMember(target,shape,offsetX,offsetY);
+      return {mask,width,height,offsetX,offsetY,shapes};
+    }
+    function paintUnionMember(target,shape,offsetX,offsetY){
+      const {member,w,h,tails,dots}=shape;
+      target.save();target.translate(-offsetX+(Number(member.x)||0)+w/2,-offsetY+(Number(member.y)||0)+h/2);
+      target.rotate((Number(member.rotation)||0)*Math.PI/180);target.scale(member.flip_x?-1:1,member.flip_y?-1:1);
+      target.translate(-w/2,-h/2);target.fillStyle="#fff";
+      for(const points of tails){target.beginPath();target.moveTo(...points[0]);points.slice(1).forEach(point=>target.lineTo(...point));target.closePath();target.fill();}
+      for(const circle of dots){target.beginPath();target.arc(circle.x,circle.y,circle.r,0,Math.PI*2);target.fill();}
+      traceBubbleBody(target,member,w,h);target.fill();target.restore();
+    }
+    function keepBubbleStackOrder(figure,union,members){
+      const ids=new Set(members.map(member=>member.id));
+      const start=state.elements.indexOf(members[0]),end=state.elements.indexOf(members.at(-1));
+      if(!state.elements.slice(start+1,end).some(item=>item.visible!==false&&!ids.has(item.id)))return;
+      // Keep layers between the members at their original depth. Give each pixel
+      // of the already-composited figure to only its frontmost covering member.
+      // The antialiasing comes from the figure; the ownership mask is binary.
+      const {width,height,offsetX,offsetY,shapes}=union;
+      const mask=document.createElement("canvas");
+      mask.width=width;mask.height=height;
+      const context=mask.getContext("2d",{willReadFrequently:true});
+      for(const shape of shapes.slice(1).reverse()){
+        context.clearRect(0,0,width,height);
+        paintUnionMember(context,shape,offsetX,offsetY);
+        const pixels=context.getImageData(0,0,width,height);
+        for(let i=3;i<pixels.data.length;i+=4)pixels.data[i]=pixels.data[i]>=128?255:0;
+        context.putImageData(pixels,0,0);
+        const piece=document.createElement("canvas");
+        piece.width=width;piece.height=height;
+        const target=piece.getContext("2d");
+        target.drawImage(figure,0,0);target.globalCompositeOperation="destination-in";target.drawImage(mask,0,0);
+        const source=figure.getContext("2d");
+        source.save();source.globalCompositeOperation="destination-out";source.drawImage(mask,0,0);source.restore();
+        mergedBubbleParts.set(shape.member.id,{piece,offsetX,offsetY});
+      }
+    }
+    function bubbleLayerSet(source,styleItem,shadowEnabled,shadowX,shadowY,shadowBlur){
+      const strokeWidth=Math.max(0,Number(styleItem.stroke_width)||0),strokeStyle=styleItem.stroke_style==="double"?"double":"solid",shadowLayer=document.createElement("canvas");shadowLayer.width=source.width;shadowLayer.height=source.height;
+      if(shadowEnabled){const shadowContext=shadowLayer.getContext("2d");shadowContext.filter=shadowBlur?`blur(${shadowBlur}px)`:"none";shadowContext.drawImage(source,shadowX,shadowY);shadowContext.filter="none";shadowContext.globalCompositeOperation="source-in";shadowContext.fillStyle=styleItem.shadow_color||"#000";shadowContext.fillRect(0,0,source.width,source.height);}
+      const outlineLayers=[];if(strokeWidth>0){if(strokeStyle==="double"){outlineLayers.push(dilatedLayer(source,strokeWidth*2.35,styleItem.stroke||"#111"),dilatedLayer(source,strokeWidth*1.45,styleItem.fill||"#fff"),dilatedLayer(source,strokeWidth*.65,styleItem.stroke||"#111"));}else outlineLayers.push(dilatedLayer(source,strokeWidth,styleItem.stroke||"#111"));}
+      return {shadowLayer,outlineLayers};
+    }
+    function drawMergedBubble(item,merge){
+      const parent=merge.members[0],opacity=Math.max(0,Math.min(1,finiteOr(parent.opacity,1)));
+      if(merge.isFirst){
+        const union=bubbleUnionMask(merge.members,parent);
+        const shadowEnabled=Boolean(parent.shadow_enabled);
+        const layers=bubbleLayerSet(union.mask,parent,shadowEnabled,Number(parent.shadow_x)||0,
+          Number(parent.shadow_y)||0,Math.max(0,Number(parent.shadow_blur)||0));
+        const figure=document.createElement("canvas");
+        figure.width=union.width;figure.height=union.height;
+        const target=figure.getContext("2d");
+        if(shadowEnabled)target.drawImage(layers.shadowLayer,0,0);
+        for(const layer of layers.outlineLayers)target.drawImage(layer,0,0);
+        target.drawImage(dilatedLayer(union.mask,0,parent.fill||"#fff"),0,0);
+        keepBubbleStackOrder(figure,union,merge.members);
+        ctx.save();ctx.globalAlpha=opacity;ctx.drawImage(figure,union.offsetX,union.offsetY);ctx.restore();
+      }else{
+        const part=mergedBubbleParts.get(item.id);
+        if(part){
+          ctx.save();ctx.globalAlpha=opacity;ctx.drawImage(part.piece,part.offsetX,part.offsetY);ctx.restore();
+          mergedBubbleParts.delete(item.id);
+        }
+      }
+      const w=Math.max(1,Number(item.w)||1),h=Math.max(1,Number(item.h)||1);
+      ctx.save();ctx.globalAlpha=opacity;ctx.translate((Number(item.x)||0)+w/2,(Number(item.y)||0)+h/2);
+      ctx.rotate((Number(item.rotation)||0)*Math.PI/180);ctx.scale(item.flip_x?-1:1,item.flip_y?-1:1);
+      ctx.translate(-w/2,-h/2);drawBubbleDecoration(ctx,item,w,h);ctx.restore();
+    }
     function drawShape(item){
       const preset=PRESET_BY_ID.get(item?.preset_id);if(isDialoguePreset(preset)){drawDialogueShape(item,preset);return;}
-      const x=Number(item.x)||0,y=Number(item.y)||0,w=Math.max(1,Number(item.w)||1),h=Math.max(1,Number(item.h)||1),strokeWidth=Math.max(0,Number(item.stroke_width)||0),strokeStyle=item.stroke_style==="double"?"double":"solid",shadowEnabled=!!item.shadow_enabled,shadowX=Number(item.shadow_x)||0,shadowY=Number(item.shadow_y)||0,shadowBlur=Math.max(0,Number(item.shadow_blur)||0),shadowReach=shadowEnabled?shadowBlur*2+Math.max(Math.abs(shadowX),Math.abs(shadowY)):0,tailSets=allTailGeometries(item,w,h),tailPoints=tailSets.flat(),dotCircles=item.tail_style==="dots"?thoughtTailCircles(item,w,h):[],bodyPoints=sampleBubblePoints(item,w,h,28),xs=[0,w,...bodyPoints.map(point=>point.x),...tailPoints.map(point=>point[0]),...dotCircles.flatMap(circle=>[circle.x-circle.r,circle.x+circle.r])],ys=[0,h,...bodyPoints.map(point=>point.y),...tailPoints.map(point=>point[1]),...dotCircles.flatMap(circle=>[circle.y-circle.r,circle.y+circle.r])],minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys),outlineReach=strokeStyle==="double"?strokeWidth*2.5:strokeWidth,padding=Math.ceil(outlineReach+shadowReach)+3,localWidth=Math.max(1,Math.ceil(maxX-minX+padding*2)),localHeight=Math.max(1,Math.ceil(maxY-minY+padding*2)),offsetX=-minX+padding,offsetY=-minY+padding;
+      const merge=bubbleMergeInfo.get(item.id);
+      if(merge){drawMergedBubble(item,merge);return;}
+      const styleItem=item;
+      const x=Number(item.x)||0,y=Number(item.y)||0,w=Math.max(1,Number(item.w)||1),h=Math.max(1,Number(item.h)||1),strokeWidth=Math.max(0,Number(styleItem.stroke_width)||0),strokeStyle=styleItem.stroke_style==="double"?"double":"solid",shadowEnabled=!!styleItem.shadow_enabled,shadowX=Number(styleItem.shadow_x)||0,shadowY=Number(styleItem.shadow_y)||0,shadowBlur=Math.max(0,Number(styleItem.shadow_blur)||0),shadowReach=shadowEnabled?shadowBlur*2+Math.max(Math.abs(shadowX),Math.abs(shadowY)):0,tailSets=allTailGeometries(item,w,h),tailPoints=tailSets.flat(),dotCircles=item.tail_style==="dots"?thoughtTailCircles(item,w,h):[],bodyPoints=sampleBubblePoints(item,w,h,28),xs=[0,w,...bodyPoints.map(point=>point.x),...tailPoints.map(point=>point[0]),...dotCircles.flatMap(circle=>[circle.x-circle.r,circle.x+circle.r])],ys=[0,h,...bodyPoints.map(point=>point.y),...tailPoints.map(point=>point[1]),...dotCircles.flatMap(circle=>[circle.y-circle.r,circle.y+circle.r])],minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys),outlineReach=strokeStyle==="double"?strokeWidth*2.5:strokeWidth,padding=Math.ceil(outlineReach+shadowReach)+3,localWidth=Math.max(1,Math.ceil(maxX-minX+padding*2)),localHeight=Math.max(1,Math.ceil(maxY-minY+padding*2)),offsetX=-minX+padding,offsetY=-minY+padding,opacity=Math.max(0,Math.min(1,finiteOr(styleItem.opacity,1)));
       const mask=document.createElement("canvas");mask.width=localWidth;mask.height=localHeight;const maskContext=mask.getContext("2d");maskContext.translate(offsetX,offsetY);maskContext.fillStyle="#fff";for(const points of tailSets){maskContext.beginPath();maskContext.moveTo(...points[0]);points.slice(1).forEach(point=>maskContext.lineTo(...point));maskContext.closePath();maskContext.fill();}for(const circle of dotCircles){maskContext.beginPath();maskContext.arc(circle.x,circle.y,circle.r,0,Math.PI*2);maskContext.fill();}traceBubbleBody(maskContext,item,w,h);maskContext.fill();
-      const shadowLayer=document.createElement("canvas");shadowLayer.width=localWidth;shadowLayer.height=localHeight;if(shadowEnabled){const shadowContext=shadowLayer.getContext("2d");shadowContext.filter=shadowBlur?`blur(${shadowBlur}px)`:"none";shadowContext.drawImage(mask,shadowX,shadowY);shadowContext.filter="none";shadowContext.globalCompositeOperation="source-in";shadowContext.fillStyle=item.shadow_color||"#000";shadowContext.fillRect(0,0,localWidth,localHeight);}
-      const fillLayer=dilatedLayer(mask,0,item.fill||"#fff"),outlineLayers=[];if(strokeWidth>0){if(strokeStyle==="double"){outlineLayers.push(dilatedLayer(mask,strokeWidth*2.35,item.stroke||"#111"),dilatedLayer(mask,strokeWidth*1.45,item.fill||"#fff"),dilatedLayer(mask,strokeWidth*.65,item.stroke||"#111"));}else outlineLayers.push(dilatedLayer(mask,strokeWidth,item.stroke||"#111"));}
-      ctx.save();ctx.globalAlpha=Math.max(0,Math.min(1,finiteOr(item.opacity,1)));ctx.translate(x+w/2,y+h/2);ctx.rotate((Number(item.rotation)||0)*Math.PI/180);ctx.scale(item.flip_x?-1:1,item.flip_y?-1:1);ctx.translate(-w/2,-h/2);if(shadowEnabled)ctx.drawImage(shadowLayer,minX-padding,minY-padding);outlineLayers.forEach(layer=>ctx.drawImage(layer,minX-padding,minY-padding));ctx.drawImage(fillLayer,minX-padding,minY-padding);drawBubbleDecoration(ctx,item,w,h);ctx.restore();
+      const fillLayer=dilatedLayer(mask,0,styleItem.fill||"#fff");
+      ctx.save();ctx.globalAlpha=opacity;ctx.translate(x+w/2,y+h/2);ctx.rotate((Number(item.rotation)||0)*Math.PI/180);ctx.scale(item.flip_x?-1:1,item.flip_y?-1:1);ctx.translate(-w/2,-h/2);
+      const layers=bubbleLayerSet(mask,styleItem,shadowEnabled,shadowX,shadowY,shadowBlur);
+      if(shadowEnabled)ctx.drawImage(layers.shadowLayer,minX-padding,minY-padding);
+      layers.outlineLayers.forEach(layer=>ctx.drawImage(layer,minX-padding,minY-padding));
+      ctx.drawImage(fillLayer,minX-padding,minY-padding);drawBubbleDecoration(ctx,item,w,h);ctx.restore();
     }
     function drawText(item) { const w=Math.max(1,Number(item.w)||1),h=Math.max(1,Number(item.h)||1),size=integerFontSize(item.font_size),family=textCanvasFamily(item),pad=textPadding(item),scaleX=fontScaleFactor(item,"font_scale_x"),scaleY=fontScaleFactor(item,"font_scale_y"),logicalW=w/scaleX,padX=pad/scaleX,padY=pad/scaleY,spacing=trackingPixels(item,size),strokeWidth=Number(item.stroke_width)||0;ctx.save();ctx.translate((Number(item.x)||0)+w/2,(Number(item.y)||0)+h/2);ctx.rotate((Number(item.rotation)||0)*Math.PI/180);ctx.translate(-w/2,-h/2);ctx.scale(scaleX,scaleY);ctx.font=`${item.italic?"italic ":""}${item.bold?"700 ":""}${size}px "${family}", sans-serif`;ctx.fillStyle=item.color||"#111";ctx.strokeStyle=item.stroke_color||"#fff";ctx.lineWidth=strokeWidth*2;ctx.textBaseline="top";if(item.shadow_enabled){ctx.shadowColor=item.shadow_color||"#000";ctx.shadowOffsetX=(Number(item.shadow_x)||0)/scaleX;ctx.shadowOffsetY=(Number(item.shadow_y)||0)/scaleY;ctx.shadowBlur=Math.max(0,Number(item.shadow_blur)||0)/Math.sqrt(scaleX*scaleY);}const lines=String(item.text||"").split("\n");if(String(item.writing||"").startsWith("vertical")){drawVerticalTextColumns(ctx,item,logicalW,padX,padY,size,spacing,strokeWidth);}else{const lineH=size*1.2;lines.forEach((line,i)=>{const tw=measureTrackedText(line,spacing),tx=item.align==="left"?padX:item.align==="right"?logicalW-padX-tw:(logicalW-tw)/2,ty=padY+i*lineH;drawTrackedText(line,tx,ty,spacing,strokeWidth);if(item.underline)ctx.fillRect(tx,ty+size,tw,Math.max(1,size/18));if(item.strikethrough)ctx.fillRect(tx,ty+size*.55,tw,Math.max(1,size/18));});}ctx.restore(); }
     function sfxImageFor(item){
@@ -2493,15 +2624,18 @@ function drawBasicSymbol(item,kind){const x=Number(item.x)||0,y=Number(item.y)||
     function endImageCropPointer(){if(!imageCropEdit?.drag)return false;imageCropEdit.drag=null;syncProperties();requestRender({canvas:true,layers:true,preview:false});return true;}
     function drawImageCropOverlay(){const item=activeImageCropItem(),asset=singleImageAssetFor(item);if(!item||!asset?.image?.complete)return;const full=imageFullGeometry(item),cropRect={x:item.x,y:item.y,w:item.w,h:item.h},z=Math.max(.1,state.zoom);ctx.save();ctx.beginPath();ctx.rect(0,0,state.width,state.height);ctx.rect(cropRect.x,cropRect.y,cropRect.w,cropRect.h);try{ctx.clip("evenodd");}catch{ctx.clip();}ctx.fillStyle="rgba(0,0,0,.34)";ctx.fillRect(0,0,state.width,state.height);ctx.globalAlpha=.28;ctx.drawImage(asset.image,full.x,full.y,full.w,full.h);ctx.restore();ctx.save();ctx.strokeStyle="#f3f6f8";ctx.lineWidth=2/z;ctx.setLineDash([8/z,5/z]);ctx.strokeRect(cropRect.x,cropRect.y,cropRect.w,cropRect.h);ctx.setLineDash([]);const size=9/z,handles=[[cropRect.x,cropRect.y],[cropRect.x+cropRect.w/2,cropRect.y],[cropRect.x+cropRect.w,cropRect.y],[cropRect.x,cropRect.y+cropRect.h/2],[cropRect.x+cropRect.w,cropRect.y+cropRect.h/2],[cropRect.x,cropRect.y+cropRect.h],[cropRect.x+cropRect.w/2,cropRect.y+cropRect.h],[cropRect.x+cropRect.w,cropRect.y+cropRect.h]];for(const [x,y] of handles){ctx.fillStyle="#fff";ctx.fillRect(x-size/2,y-size/2,size,size);ctx.strokeStyle="#111";ctx.lineWidth=1/z;ctx.strokeRect(x-size/2,y-size/2,size,size);}ctx.restore();}
 
+    function isGeneralPanelLayer(item){return item.general_comic_scope==="panel";}
     function renderCanvas(){
       const started=DEBUG_RENDER?performance.now():0;
       normalizePinnedFrameOrder();
+      updateBubbleMergeGroups();
       setCanvasSize(); ctx.clearRect(0,0,state.width,state.height);
       if(generalComicEditor?.isActive()){
         generalComicEditor.drawUnderlay(ctx,{overlay:comicOverlayExport,phase:"base"});
         generalComicEditor.drawUnderlay(ctx,{overlay:comicOverlayExport,phase:"images"});
-        state.elements.forEach(drawElement);
+        state.elements.filter(isGeneralPanelLayer).forEach(drawElement);
         generalComicEditor.drawUnderlay(ctx,{overlay:comicOverlayExport,phase:"borders"});
+        state.elements.filter(item=>!isGeneralPanelLayer(item)).forEach(drawElement);
       }else if(comicEditor?.isActive()){
         comicEditor.drawUnderlay(ctx,{overlay:comicOverlayExport,phase:"base"});
         state.elements.filter(item=>item.comic_scope==="panel"&&item.comic_stack==="below_image").forEach(drawElement);
@@ -2605,7 +2739,7 @@ function drawBasicSymbol(item,kind){const x=Number(item.x)||0,y=Number(item.y)||
       if(!multiple&&item?.type==="image"){const scale=imageLayerScale(item),rotation=imageLayerRotation.normalize(item.rotation),opacity=Math.round(Math.max(0,Math.min(1,finiteOr(item.opacity,1)))*100);document.getElementById("backgroundProps").hidden=false;panel.classList.remove("disabled");empty.hidden=true;document.getElementById("backgroundImageName").textContent=item.image_name||"Image";document.getElementById("backgroundScaleRange").value=String(scale);document.getElementById("backgroundScaleOutput").textContent=`${scale}%`;document.getElementById("backgroundOffsetX").value=String(Math.round(item.x));document.getElementById("backgroundOffsetY").value=String(Math.round(item.y));document.getElementById("backgroundRotationRange").value=String(rotation);document.getElementById("backgroundRotation").value=String(rotation);document.getElementById("backgroundOpacity").value=String(opacity);document.getElementById("backgroundOpacityOutput").textContent=`${opacity}%`;for(const control of document.querySelectorAll("#backgroundProps input,#backgroundProps button"))control.disabled=locked&&!control.matches("#replaceBackgroundImage,#removeBackgroundImage,#processImageBackgroundRemoval,#processImageComicConversion");syncImageCropToolbar();return;}
       empty.textContent=locked?"Unlock the selected layer to edit it.":"Select a layer to edit it.";empty.hidden=Boolean(item)&&!locked;panel.classList.toggle("disabled",!item||locked);
       document.getElementById("groupProps").hidden=!multiple;document.getElementById("selectionCount").textContent=uiText(`${items.length}レイヤーを選択中`,`${items.length} layers selected`);document.getElementById("selectionStatusHint").textContent=lockedCount?uiText(`${lockedCount}個のロック済みレイヤーを除外して変形します。`,`${lockedCount} locked layer${lockedCount===1?"":"s"} excluded from transforms.`):uiText("キャンバスのハンドルでまとめて移動・拡大縮小・回転できます。","Drag the canvas handles to move, resize, or rotate them together.");syncMultiAlignmentUi(items);
-      document.getElementById("bubbleProps").hidden=multiple||item?.type!=="bubble";document.getElementById("shapeTuningProps").hidden=multiple||isFixedPathItem(item)||!shapeTuningForItem(item);const textProps=document.getElementById("textProps");textProps.hidden=!allText&&(multiple||item?.type!=="text");textProps.classList.toggle("multi-text-edit",allText);document.getElementById("sfxProps").hidden=multiple||item?.type!=="sfx";document.getElementById("frameProps").hidden=multiple||item?.type!=="frame";document.getElementById("emphasisProps").hidden=multiple||item?.type!=="emphasis_lines";const sfxPreset=item?.type==="sfx"?SFX_BY_ID.get(item.asset_id):null,isSfx=item?.type==="sfx"&&!multiple,userSfx=isSfx&&Boolean(String(item.user_asset_id||"").replace(/^user:/,"")),maskSfx=isSfx?Boolean(item.mask_mode??sfxPreset?.mask):false;if(isSfx&&!maskSfx&&compactSwatchTargets.asset==="fill")compactSwatchTargets.asset="stroke";document.getElementById("sfxUserColorMode").hidden=!userSfx;document.querySelectorAll("[data-sfx-color-mode]").forEach(button=>{const active=userSfx&&button.dataset.sfxColorMode===(maskSfx?"fill":"original");button.classList.toggle("active",active);button.setAttribute("aria-pressed",String(active));});document.getElementById("sfxMaskProps").hidden=!isSfx;document.getElementById("sfxFillColorRow").hidden=!maskSfx;document.getElementById("sfxFillSwatchTarget").hidden=!maskSfx;document.getElementById("sfxStrokeSwatchTarget").textContent=maskSfx?"Outline":"Border";document.getElementById("sfxOutlineColorLabel").textContent=maskSfx?"Outline Color":"Border Color";document.getElementById("sfxOutlineWidthLabel").textContent=maskSfx?"Outline Width":"Border Width";document.getElementById("sfxFormatHint").textContent=userSfx?(maskSfx?"User asset Fill: fill / outline editable":"User asset Original: original colors / border editable"):(maskSfx?"Mask: fill / outline editable":"Raster asset: border editable");document.getElementById("shadowEffects").hidden=multiple||!item||item.type==="frame"||item.type==="emphasis_lines";
+      document.getElementById("bubbleProps").hidden=multiple||item?.type!=="bubble";const mergeOverlapRow=document.getElementById("mergeOverlapRow");if(mergeOverlapRow)mergeOverlapRow.hidden=multiple||!item||item.type!=="bubble"||isDialoguePanelItem(item);document.getElementById("shapeTuningProps").hidden=multiple||isFixedPathItem(item)||!shapeTuningForItem(item);const textProps=document.getElementById("textProps");textProps.hidden=!allText&&(multiple||item?.type!=="text");textProps.classList.toggle("multi-text-edit",allText);document.getElementById("sfxProps").hidden=multiple||item?.type!=="sfx";document.getElementById("frameProps").hidden=multiple||item?.type!=="frame";document.getElementById("emphasisProps").hidden=multiple||item?.type!=="emphasis_lines";const sfxPreset=item?.type==="sfx"?SFX_BY_ID.get(item.asset_id):null,isSfx=item?.type==="sfx"&&!multiple,userSfx=isSfx&&Boolean(String(item.user_asset_id||"").replace(/^user:/,"")),maskSfx=isSfx?Boolean(item.mask_mode??sfxPreset?.mask):false;if(isSfx&&!maskSfx&&compactSwatchTargets.asset==="fill")compactSwatchTargets.asset="stroke";document.getElementById("sfxUserColorMode").hidden=!userSfx;document.querySelectorAll("[data-sfx-color-mode]").forEach(button=>{const active=userSfx&&button.dataset.sfxColorMode===(maskSfx?"fill":"original");button.classList.toggle("active",active);button.setAttribute("aria-pressed",String(active));});document.getElementById("sfxMaskProps").hidden=!isSfx;document.getElementById("sfxFillColorRow").hidden=!maskSfx;document.getElementById("sfxFillSwatchTarget").hidden=!maskSfx;document.getElementById("sfxStrokeSwatchTarget").textContent=maskSfx?"Outline":"Border";document.getElementById("sfxOutlineColorLabel").textContent=maskSfx?"Outline Color":"Border Color";document.getElementById("sfxOutlineWidthLabel").textContent=maskSfx?"Outline Width":"Border Width";document.getElementById("sfxFormatHint").textContent=userSfx?(maskSfx?"User asset Fill: fill / outline editable":"User asset Original: original colors / border editable"):(maskSfx?"Mask: fill / outline editable":"Raster asset: border editable");document.getElementById("shadowEffects").hidden=multiple||!item||item.type==="frame"||item.type==="emphasis_lines";
       const emphasisScopeRow=document.getElementById("emphasisComicScopeRow");if(emphasisScopeRow)emphasisScopeRow.hidden=!["desktop","desktop-file","forge-project"].includes(hostMode)||!activeStructuralEditor()||multiple||item?.type!=="emphasis_lines";
       const comicLayerScopeRow=document.getElementById("comicLayerScopeRow");if(comicLayerScopeRow)comicLayerScopeRow.hidden=!activeStructuralEditor()||multiple||!item||item.type==="emphasis_lines"||(item.type==="frame"&&!generalComicEditor?.isActive());
        const basicSymbolKind=basicSymbolKindFor(item),basicSymbolProps=document.getElementById("basicSymbolProps"),symbolTopWidthRow=document.getElementById("symbolTopWidthRow"),symbolSkewRow=document.getElementById("symbolSkewRow");if(basicSymbolProps)basicSymbolProps.hidden=!(["square","trapezoid"].includes(basicSymbolKind));if(symbolTopWidthRow)symbolTopWidthRow.hidden=basicSymbolKind!=="trapezoid";if(symbolSkewRow)symbolSkewRow.hidden=basicSymbolKind!=="square";
@@ -2831,7 +2965,21 @@ function drawBasicSymbol(item,kind){const x=Number(item.x)||0,y=Number(item.y)||
      function deleteSelected(){const ids=new Set(selectedItems().filter(item=>!item.locked).map(item=>item.id));if(!ids.size)return;pushUndo();const first=state.elements.findIndex(item=>ids.has(item.id));state.elements=state.elements.filter(item=>!ids.has(item.id));const next=state.elements[Math.min(first,state.elements.length-1)]?.id||null;setSelection(next?[next]:[],next);state.vectorEditId=null;syncProperties();render();}
     function deleteSelectedFrame(){const item=state.elements.find(element=>element.id===state.selected);if(!isFrameSelected(item))return false;deleteSelected();return true;}
     function nudgeSelected(dx,dy){const items=selectedItems().filter(canvasItemEditable);if(!items.length)return;pushUndo();items.forEach(item=>{item.x+=dx;item.y+=dy;if(item.type==="frame")item.fit_to_canvas=false;});syncProperties();render();}
-     function findHit(point,allowLocked=false){const structuralEditor=activeStructuralEditor(),candidates=[...state.elements].reverse().filter(e=>e.visible!==false&&!structuralEditor?.shouldSkipPanelScopedItem?.(e)&&canvasHitEnabled(e)&&(allowLocked||canvasItemEditable(e)));for(const group of [candidates.filter(e=>e.type!=="image"),candidates.filter(e=>e.type==="image")])for(const e of group){const clip=generalComicEditor?.isActive()?elementClipShape(e):null;if(clip&&!pointInClipShape(point,clip))continue;const local=itemLocalPoint(e,point);if(local.x>=e.x&&local.x<=e.x+e.w&&local.y>=e.y&&local.y<=e.y+e.h)return e;}return null;}
+    function findHit(point,allowLocked=false){
+      const structuralEditor=activeStructuralEditor(),general=generalComicEditor?.isActive();
+      const candidates=[...state.elements].reverse().filter(item=>item.visible!==false&&
+        !structuralEditor?.shouldSkipPanelScopedItem?.(item)&&canvasHitEnabled(item)&&(allowLocked||canvasItemEditable(item)));
+      const frontToBack=general
+        ? [...candidates.filter(item=>!isGeneralPanelLayer(item)),...candidates.filter(isGeneralPanelLayer)]
+        : [...candidates.filter(item=>item.type!=="image"),...candidates.filter(item=>item.type==="image")];
+      for(const item of frontToBack){
+        const clip=general?elementClipShape(item):null;
+        if(clip&&!pointInClipShape(point,clip))continue;
+        const local=itemLocalPoint(item,point);
+        if(local.x>=item.x&&local.x<=item.x+item.w&&local.y>=item.y&&local.y<=item.y+item.h)return item;
+      }
+      return null;
+    }
     viewport.addEventListener("pointerdown",(event)=>{if(event.button!==1&&!(event.button===0&&state.spaceDown))return;event.preventDefault();event.stopPropagation();state.drag={mode:"pan",sx:event.clientX,sy:event.clientY,px:state.panX,py:state.panY};canvas.style.cursor="grabbing";viewport.style.cursor="grabbing";viewport.setPointerCapture(event.pointerId);},true);
     viewport.addEventListener("pointermove",(event)=>{const d=state.drag;if(!d||d.mode!=="pan")return;state.panX=d.px+(event.clientX-d.sx);state.panY=d.py+(event.clientY-d.sy);applyViewTransform();});
     canvas.addEventListener("pointerdown",(event)=>{
@@ -3195,7 +3343,7 @@ function drawBasicSymbol(item,kind){const x=Number(item.x)||0,y=Number(item.y)||
       ["プリセット","Preset"],["しっぽ","Tail"],["なし","None"],["左上","Top Left"],["右上","Top Right"],["左下","Bottom Left"],["右下","Bottom Right"],["左","Left"],["右","Right"],["線","Stroke"],["線幅","Stroke Width"],["線のスタイル","Outline Style"],["実線","Solid"],["二重線","Double"],["形状の強さ","Shape Intensity"],["丸み","Roundness"],["突起数","Spike Count"],["谷の形","Valley Style"],["鋭角 / 直線","Sharp / Straight"],["内側へ湾曲","Curved Inward"],["谷の深さ","Valley Concavity"],["丸い山の数","Lobe Count"],["丸い山の深さ","Lobe Depth"],["柔らかさ","Softness"],["非対称","Asymmetry"],
       ["ランダム化","Randomize Shape"],["パス編集","Edit Path"],["＋ 点","＋ Point"],["− 点","− Point"],["キャンバスに合わせる","Fit"],["最前面","Top"],["枠色","Border Color"],["内側線の色","Inner Outline Color"],["枠","Border"],["左 / 右の幅","Left / Right Width"],["上 / 下の幅","Top / Bottom Width"],["内側線の幅","Inner Outline Width"],["フレーム倍率 (%)","Frame Scale (%)"],["内側余白 (px)","Inset (px)"],["付属装飾","Attached"],["重ね方","Overlay Fit"],["覆う","Cover"],["収める","Contain"],["引き伸ばす","Stretch"],["タイル","Tile"],["リセット","Reset"],["削除","Delete"],["エフェクト","Effects"],
       ["プリセット","Preset"],["線の色","Line Color"],["線色スウォッチ","Line Color Swatches"],["線の本数","Line Count"],["中央の空き","Center Gap"],["中央の空き X","Center Gap X"],["中央の空き Y","Center Gap Y"],["基本線幅","Base Line Width"],["線の長さ","Line Length"],["先細り","Taper"],["ランダム","Random"],["長さのランダム","Length Random"],["中心のランダム","Center Random"],["幅のランダム","Width Random"],["間隔のランダム","Spacing Random"],["シード","Seed"],["新しいシード","New Seed"],["中心位置の詳細","Precise Center Position"],["中心 X","Center X"],["中心 Y","Center Y"],["中心をリセット","Reset Center"],
-      ["中央","Center"],["広い","Wide"],["縦長","Tall"],["片側","One Side"],["変形","Transform"],["正確な値・ホイール：調整・Shift：10倍","Precise values · Wheel: adjust · Shift: 10×"],["回転 (度)","Rotation (degrees)"],["ドロップシャドウを有効化","Enable Drop Shadow"],["影の色","Shadow Color"],["影色スウォッチ","Shadow Color Swatches"],["方向","Direction"],["影 X","Shadow X"],["影 Y","Shadow Y"],["影のぼかし","Shadow Blur"],["外側光彩を有効化","Enable Outer Glow"],["光彩色","Glow Color"],["光彩色スウォッチ","Glow Color Swatches"],["光彩の不透明度","Glow Opacity"],["光彩のぼかし","Glow Blur"],["光彩の広がり","Glow Spread"],["アンカーと制御点をドラッグします。点の追加・削除もできます。","Drag anchors/controls. Add or remove points."],["クリーニング済みフレームのアルファを使用します。","Uses cleaned frame alpha."],["通常の位置調整は黄色の中心ハンドルをドラッグします。","Drag the yellow center handle for normal positioning."],
+      ["中央","Center"],["広い","Wide"],["縦長","Tall"],["片側","One Side"],["変形","Transform"],["正確な値・ホイール：調整・Shift：10倍","Precise values · Wheel: adjust · Shift: 10×"],["回転 (度)","Rotation (degrees)"],["ドロップシャドウを有効化","Enable Drop Shadow"],["重なる吹き出しを結合","Merge with overlapping bubbles"],["影の色","Shadow Color"],["影色スウォッチ","Shadow Color Swatches"],["方向","Direction"],["影 X","Shadow X"],["影 Y","Shadow Y"],["影のぼかし","Shadow Blur"],["外側光彩を有効化","Enable Outer Glow"],["光彩色","Glow Color"],["光彩色スウォッチ","Glow Color Swatches"],["光彩の不透明度","Glow Opacity"],["光彩のぼかし","Glow Blur"],["光彩の広がり","Glow Spread"],["アンカーと制御点をドラッグします。点の追加・削除もできます。","Drag anchors/controls. Add or remove points."],["クリーニング済みフレームのアルファを使用します。","Uses cleaned frame alpha."],["通常の位置調整は黄色の中心ハンドルをドラッグします。","Drag the yellow center handle for normal positioning."],
       ["レイヤー","Layers"],["＋ 画像","＋ Image"],["外部表示","External"],["グループ化","Group"],["グループ解除","Ungroup"],["Ctrl：個別選択／Shift：範囲選択","Ctrl: individual selection / Shift: range selection"],["フォント一覧","Fonts"],["★ お気に入り","★ Favorites"],["最近使用","Recent"],["その他","Other"],["すべて","All"],["☆をクリックしてお気に入り登録／★で解除","Click ☆ to add a favorite / ★ to remove it"],
       ["コピー","Copy"],["貼り付け","Paste"],["複製","Duplicate"],["元画像を表示","Show Original Image"],["背景画像を置き換えますか？","Replace the background image?"],["現在の画像には未保存の変更があります。","The current image has unsaved changes."],["キャンセル","Cancel"],["保存せず差し替え","Discard & Replace"],["レイアウト保存して差し替え","Save Layout & Replace"],["この画像の保存済みレイアウトがあります","A saved layout exists for this image"],["画像側のレイアウトを、この単体編集へコピーして復元しますか？","Copy the image layout into this Single Image workspace?"],["新規レイアウト","New Layout"],["復元する","Restore"],["前回の単体編集があります","A previous Single Image edit exists"],["前回の背景画像と編集状態を再開しますか？","Resume the previous background image and edit state?"],["新規で開く","Start New"],["前回の単体編集を再開","Resume Previous Edit"]
     ];
@@ -3217,7 +3365,7 @@ function drawBasicSymbol(item,kind){const x=Number(item.x)||0,y=Number(item.y)||
     function localizeStaticText(root=document){const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);for(let node=walker.nextNode();node;node=walker.nextNode()){const parent=node.parentElement;if(!parent||parent.closest(".palette,.layers,.font-list"))continue;const raw=node.nodeValue,trimmed=raw.trim();if(!trimmed)continue;const translated=localizedPairValue(trimmed,FORGE_UI_TRANSLATIONS);if(translated!==trimmed)node.nodeValue=raw.replace(trimmed,translated);}}
     function applyAccessibleTooltips(){document.querySelectorAll("[title],[aria-label]").forEach(node=>{for(const attribute of ["title","aria-label"]){const value=node.getAttribute(attribute);if(value){const translated=localizedPairValue(localizedPairValue(value,FORGE_TITLE_TRANSLATIONS),FORGE_UI_TRANSLATIONS);if(translated!==value)node.setAttribute(attribute,translated);}}});document.querySelectorAll("button,[role='button']").forEach(node=>{const label=String(node.getAttribute("aria-label")||node.textContent||"").replace(/\s+/g," ").trim();if(!node.title&&label)node.title=label;if(!node.getAttribute("aria-label")&&label)node.setAttribute("aria-label",label);});document.querySelectorAll("input:not([type='hidden']),select,textarea").forEach(node=>{const label=node.closest("label"),labelText=label?[...label.childNodes].filter(child=>child.nodeType===Node.TEXT_NODE).map(child=>child.textContent.trim()).filter(Boolean).join(" "):"";const hint=labelText||node.placeholder||node.name||node.id;if(!node.title&&hint)node.title=hint;if(!node.getAttribute("aria-label")&&hint)node.setAttribute("aria-label",hint);});}
     function applyForgeProjectLanguage(){
-      document.querySelector("header > strong").textContent="Comic Panel Editor 1.2.0";
+      document.querySelector("header > strong").textContent="Comic Panel Editor 1.3.0";
       const labels={
         undo:uiText("元に戻す","Undo"),redo:uiText("やり直す","Redo"),fit:uiText("全体表示","Fit"),
         discardChanges:uiText("変更を破棄","Discard Changes"),saveLayout:uiText("レイアウト保存","Save Layout"),
@@ -3481,7 +3629,7 @@ function drawBasicSymbol(item,kind){const x=Number(item.x)||0,y=Number(item.y)||
             if(ready)updateActionState();
           },
           getProjectTitle:()=>forgeProjectTitle,
-          setProjectTitle:title=>{forgeProjectTitle=String(title||"Untitled Comic Project");document.title=`${forgeProjectTitle} — Comic Panel Editor 1.2.0`;},
+          setProjectTitle:title=>{forgeProjectTitle=String(title||"Untitled Comic Project");document.title=`${forgeProjectTitle} — Comic Panel Editor 1.3.0`;},
           markSaved:markForgeProjectSaved,
           onChanged:callback=>window.addEventListener("speech-bubble:document-changed",callback),
         },
